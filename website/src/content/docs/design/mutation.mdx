@@ -12,9 +12,10 @@ A mutation inserts, updates or deletes one edge or vertex. For requests and resu
 ```mermaid
 flowchart TD
     Request([Operations]) --> Check[Check all against the schema]
-    Check --> WAL[Append to the WAL, if there is one]
-    WAL -->|async| Queued([queued])
-    WAL -->|sync| Lock[Lock the key]
+    Check -->|async| Queue[Append to the async queue]
+    Queue --> Queued([queued])
+    Check -->|sync| WAL[Append to the WAL, if there is one]
+    WAL --> Lock[Lock the key]
     Lock --> Read[Read the state]
     Read --> Next[Work out the next state]
     Next --> Write[Write state, indexes and counts]
