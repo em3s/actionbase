@@ -44,7 +44,7 @@ Many collections can share a table. Each row key starts with a hash, so rows spr
 
 ## Many servers
 
-Servers keep no data of their own, so you can add and remove them freely. Locks are rows in HBase and work across servers. A new definition reaches every server within `actionbase.refresh-every` (10 seconds).
+Servers keep no data of their own, so you can add and remove them freely. Locks are rows in HBase and work across servers. A new definition reaches every server within `actionbase.refresh-every` (1 minute).
 
 ## Failures
 

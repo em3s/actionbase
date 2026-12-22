@@ -33,7 +33,7 @@ There is no default storage. Without `actionbase.storage.type`, the server does 
 | `actionbase.storage.options`      | Options of that storage                                              | None                |
 | `actionbase.storage.system-table` | The table for definitions                                            | `actionbase.system` |
 | `actionbase.role`                 | `all`, `data` or `control`. Storage for one server only allows `all` | `all`               |
-| `actionbase.refresh-every`        | How often to read the definitions made by other servers              | `10s`               |
+| `actionbase.refresh-every`        | How often to read the definitions made by other servers              | `1m`                |
 
 These are Spring Boot settings. Put them in `application.yaml`, or pass them as arguments like `--actionbase.storage.type=memory`.
 

@@ -43,7 +43,7 @@ flowchart LR
   App[Your app] --> Control[Control plane]
   App --> Data[Data plane]
   Control -->|definitions| Storage[(Storage)]
-  Storage -->|read every 10 s| Catalog[Definitions in memory]
+  Storage -->|read every minute| Catalog[Definitions in memory]
   Catalog --> Data
   Data -->|edges, vertices, messages| Storage
   Data -.->|optional| Logs[(WAL and CDC)]
