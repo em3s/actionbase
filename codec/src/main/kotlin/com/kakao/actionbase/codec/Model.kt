@@ -39,8 +39,12 @@ data class Event(
     val properties: Map<String, Any?>,
 )
 
-fun Schema.event(operation: Operation): Event =
-    item(operation).let { Event(operation.op, key(it.id, it.source, it.target), it.version, cast(it)) }.also(::check)
+fun Schema.event(operation: Operation): Event {
+    val item = item(operation)
+    val event = Event(operation.op, key(item.id, item.source, item.target), item.version, cast(item))
+    check(event)
+    return event
+}
 
 fun Schema.key(
     id: Any? = null,
@@ -48,10 +52,20 @@ fun Schema.key(
     target: Any? = null,
 ): Key =
     when (this) {
-        is Schema.MultiEdge -> this.id.cast("id", id).let { Key(it, it) }
-        is Schema.Linked -> Key(this.source.cast("source", source), this.target.cast("target", target))
-        is Schema.Vertex -> Key(this.id.cast("id", id), NO_TARGET)
-    }.also { require(this !is Schema.Vertex || it.source.toString() != NO_TARGET) { "Vertex id '$NO_TARGET' is reserved" } }
+        is Schema.MultiEdge -> {
+            val key = this.id.cast("id", id)
+            Key(key, key)
+        }
+
+        is Schema.Vertex -> {
+            require(id.toString() != NO_TARGET) { "Vertex id '$NO_TARGET' is reserved" }
+            Key(this.id.cast("id", id), NO_TARGET)
+        }
+
+        is Schema.Linked -> {
+            Key(this.source.cast("source", source), this.target.cast("target", target))
+        }
+    }
 
 fun Schema.node(
     value: Any,
@@ -71,8 +85,8 @@ private fun Schema.item(operation: Operation): Edge =
         }
 
         is Schema.Vertex -> {
-            requireNotNull(operation.vertex) { "This collection stores vertices, but the operation has no 'vertex'" }
-                .let { Edge(it.version, it.id, properties = it.properties) }
+            val vertex = requireNotNull(operation.vertex) { "This collection stores vertices, but the operation has no 'vertex'" }
+            Edge(vertex.version, vertex.id, properties = vertex.properties)
         }
     }
 

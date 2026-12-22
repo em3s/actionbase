@@ -4,7 +4,6 @@ import com.kakao.actionbase.codec.Condition
 import com.kakao.actionbase.codec.Direction
 import com.kakao.actionbase.codec.Edge
 import com.kakao.actionbase.codec.Key
-import com.kakao.actionbase.codec.Row
 import com.kakao.actionbase.codec.Schema
 import com.kakao.actionbase.codec.State
 import com.kakao.actionbase.codec.Vertex
@@ -45,11 +44,12 @@ class Queries(
         targets: List<Any>,
         filter: String? = null,
     ): Mono<Edges> =
-        with(database, name) {
-            require(schema is Schema.Edge) { "Only edges can be read by source and target" }
-            states(sources.flatMap { source -> targets.map { schema.key(source = source, target = it) } })
-                .map { found -> Edges(found.map { (key, state) -> layout.edge(key, state) }.matching(schema.conditions(filter))) }
-        }
+        collection(database, name)
+            .flatMap { collection ->
+                require(collection.schema is Schema.Edge) { "Only edges can be read by source and target" }
+                val keys = sources.flatMap { source -> targets.map { collection.schema.key(source = source, target = it) } }
+                edges(collection, keys, filter)
+            }
 
     fun edges(
         database: String,
@@ -57,11 +57,11 @@ class Queries(
         ids: List<Any>,
         filter: String? = null,
     ): Mono<Edges> =
-        with(database, name) {
-            require(schema is Schema.MultiEdge) { "Only multi edges can be read by id" }
-            states(ids.map { schema.key(id = it) })
-                .map { found -> Edges(found.map { (key, state) -> layout.edge(key, state) }.matching(schema.conditions(filter))) }
-        }
+        collection(database, name)
+            .flatMap { collection ->
+                require(collection.schema is Schema.MultiEdge) { "Only multi edges can be read by id" }
+                edges(collection, ids.map { collection.schema.key(id = it) }, filter)
+            }
 
     fun vertices(
         database: String,
@@ -69,14 +69,14 @@ class Queries(
         ids: List<Any>,
         filter: String? = null,
     ): Mono<Vertices> =
-        with(database, name) {
-            require(schema is Schema.Vertex) { "'$collection' does not store vertices" }
-            schema.conditions(filter).let { conditions ->
-                states(ids.map { schema.key(id = it) }).map { found ->
-                    Vertices(found.map { (key, state) -> layout.vertex(key, state) }.filter { it.properties.match(conditions) })
-                }
+        collection(database, name)
+            .flatMap { collection ->
+                require(collection.schema is Schema.Vertex) { "'$name' does not store vertices" }
+                val conditions = collection.schema.conditions(filter)
+                activeStates(collection, ids.map { collection.schema.key(id = it) })
+                    .map { states -> states.map { (key, state) -> collection.layout.vertex(key, state) } }
+                    .map { vertices -> Vertices(vertices.filter { it.properties.matches(conditions) }) }
             }
-        }
 
     fun counts(
         database: String,
@@ -84,17 +84,21 @@ class Queries(
         nodes: List<Any>,
         direction: Direction,
     ): Mono<List<Count>> =
-        with(database, name) {
-            require(schema !is Schema.ImmutableEdge) { "Immutable edges are not counted" }
-            checkDirection(direction)
-            nodes.map { schema.node(it, direction) }.distinct().let { distinct ->
-                tables.of(this).get(distinct.map { layout.countKey(it, direction) }).map { rows ->
-                    rows.associate { it.key.toList() to countOf(it.value) }.let { counts ->
-                        distinct.map { Count(it, counts[layout.countKey(it, direction).toList()] ?: 0) }
-                    }
-                }
+        collection(database, name)
+            .flatMap { collection ->
+                require(collection.schema !is Schema.ImmutableEdge) { "Immutable edges are not counted" }
+                collection.checkDirection(direction)
+                val keys =
+                    nodes
+                        .map { collection.schema.node(it, direction) }
+                        .distinct()
+                        .associateWith { collection.layout.countKey(it, direction) }
+                tables
+                    .of(collection)
+                    .get(keys.values.toList())
+                    .map { rows -> rows.associate { it.key.toList() to countOf(it.value) } }
+                    .map { counts -> keys.map { (node, key) -> Count(node, counts[key.toList()] ?: 0) } }
             }
-        }
 
     fun scan(
         database: String,
@@ -107,41 +111,57 @@ class Queries(
         cursor: String? = null,
         limit: Int = DEFAULT_LIMIT,
     ): Mono<Edges> =
-        with(database, name) {
-            require(limit in 1..MAX_LIMIT) { "limit must be in 1..$MAX_LIMIT, got $limit" }
-            checkDirection(direction)
-            (schema.indexes.find { it.name == index } ?: throw NotFound("Index '$index' does not exist")).let { found ->
-                schema.node(node, direction).let { start ->
-                    layout.range(found, start, direction, schema.conditions(range), cursor?.let(::decode)).let { keys ->
-                        tables.of(this).scan(keys.start, keys.stop, limit + 1).map { rows ->
-                            Edges(
-                                rows.take(limit).map(layout::decodeEdge).matching(schema.conditions(filter)),
-                                rows.nextCursor(limit) { layout.cursor(found, start, direction, it) },
-                            )
-                        }
+        collection(database, name)
+            .flatMap { collection ->
+                require(limit in 1..MAX_LIMIT) { "limit must be in 1..$MAX_LIMIT, got $limit" }
+                collection.checkDirection(direction)
+                val schema = collection.schema
+                val layout = collection.layout
+                val found = schema.indexes.find { it.name == index } ?: throw NotFound("Index '$index' does not exist")
+                val start = schema.node(node, direction)
+                val keys = layout.range(found, start, direction, schema.conditions(range), cursor?.let(::decodeCursor))
+                val conditions = schema.conditions(filter)
+                tables
+                    .of(collection)
+                    .scan(keys.start, keys.stop, limit + 1)
+                    .map { rows ->
+                        val page = rows.take(limit)
+                        val nextCursor = if (rows.size > limit) encodeCursor(layout.cursor(found, start, direction, page.last())) else null
+                        Edges(page.map(layout::decodeEdge).filter { it.matches(conditions) }, nextCursor)
                     }
-                }
             }
-        }
 
-    private fun <T : Any> with(
+    private fun collection(
         database: String,
         name: String,
-        action: Collection.() -> Mono<T>,
-    ): Mono<T> = Mono.defer { catalog.collection(database, name).action() }
+    ): Mono<Collection> = Mono.fromCallable { catalog.collection(database, name) }
+
+    private fun edges(
+        collection: Collection,
+        keys: List<Key>,
+        filter: String?,
+    ): Mono<Edges> {
+        val conditions = collection.schema.conditions(filter)
+        return activeStates(collection, keys)
+            .map { states -> states.map { (key, state) -> collection.layout.edge(key, state) } }
+            .map { edges -> Edges(edges.filter { it.matches(conditions) }) }
+    }
+
+    private fun activeStates(
+        collection: Collection,
+        keys: List<Key>,
+    ): Mono<Map<Key, State>> {
+        val rowKeys = keys.distinct().associateWith { collection.layout.stateKey(it) }
+        require(rowKeys.size in 1..MAX_KEYS) { "Read 1 to $MAX_KEYS keys at a time, got ${rowKeys.size}" }
+        return tables
+            .of(collection)
+            .get(rowKeys.values.toList())
+            .map { rows -> rows.associate { it.key.toList() to collection.layout.decodeState(it.value) } }
+            .map { states -> rowKeys.mapValues { (_, rowKey) -> states[rowKey.toList()] ?: State() }.filterValues { it.active } }
+    }
 
     private fun Collection.checkDirection(direction: Direction) =
         require(direction in schema.direction.each) { "'$collection' does not store the ${direction.name.lowercase()} direction" }
-
-    private fun Collection.states(keys: List<Key>): Mono<List<Pair<Key, State>>> =
-        keys.distinct().let { distinct ->
-            require(distinct.size in 1..MAX_KEYS) { "Read 1 to $MAX_KEYS keys at a time, got ${distinct.size}" }
-            tables.of(this).get(distinct.map(layout::stateKey)).map { rows ->
-                rows.associate { it.key.toList() to layout.decodeState(it.value) }.let { states ->
-                    distinct.mapNotNull { key -> states[layout.stateKey(key).toList()]?.takeIf { it.active }?.let { key to it } }
-                }
-            }
-        }
 
     private companion object {
         const val DEFAULT_LIMIT = 25
@@ -150,17 +170,13 @@ class Queries(
     }
 }
 
-private fun List<Edge>.matching(conditions: List<Condition>): List<Edge> =
-    filter { edge ->
-        (edge.properties + mapOf("version" to edge.version, "source" to edge.source, "target" to edge.target)).match(conditions)
-    }
+private fun Edge.matches(conditions: List<Condition>): Boolean =
+    (properties + mapOf("version" to version, "source" to source, "target" to target)).matches(conditions)
 
-private fun Map<String, Any?>.match(conditions: List<Condition>): Boolean = conditions.all { it.matches(this[it.field]) }
+private fun Map<String, Any?>.matches(conditions: List<Condition>): Boolean = conditions.all { it.matches(this[it.field]) }
 
-private fun List<Row>.nextCursor(
-    limit: Int,
-    cursor: (Row) -> ByteArray,
-): String? = if (size > limit) Base64.getUrlEncoder().withoutPadding().encodeToString(cursor(this[limit - 1])) else null
+private fun encodeCursor(cursor: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(cursor)
 
-private fun decode(cursor: String): ByteArray =
-    runCatching { Base64.getUrlDecoder().decode(cursor) }.getOrElse { throw IllegalArgumentException("Malformed cursor '$cursor'", it) }
+private fun decodeCursor(cursor: String): ByteArray =
+    runCatching { Base64.getUrlDecoder().decode(cursor) }
+        .getOrElse { throw IllegalArgumentException("Malformed cursor '$cursor'", it) }
