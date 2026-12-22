@@ -18,10 +18,10 @@ You need Docker and a web browser.
 ## 1. Start the app
 
 ```bash
-docker run -p 9300:9300 ghcr.io/kakao/actionbase:standalone
+docker run -p 8080:8080 ghcr.io/kakao/actionbase:standalone
 ```
 
-Open `http://localhost:9300/gifting.html`. The app is on the left, and the **API calls** panel is on the right.
+Open `http://localhost:8080/gifting.html`. The app is on the left, and the **API calls** panel is on the right.
 
 ## 2. Set up
 
@@ -32,13 +32,13 @@ Click **Set up**. It creates the `gifting` database with two collections, `gifts
 A normal edge is unique for each source and target, so alice could give bob only one gift. A **multi edge** has its own `id`, so there can be many between the same two people.
 
 ```bash
-curl -X POST "http://localhost:9300/v4/databases" \
+curl -X POST "http://localhost:8080/v4/databases" \
   -H "Content-Type: application/json" \
   -d '{"database": "gifting"}'
 ```
 
 ```bash
-curl -X POST "http://localhost:9300/v4/databases/gifting/collections" \
+curl -X POST "http://localhost:8080/v4/databases/gifting/collections" \
   -H "Content-Type: application/json" \
   -d '{
     "collection": "gifts",
@@ -65,7 +65,7 @@ The index sorts by `sentAt`, not by `version`. A status change makes a new versi
 You are **alice**, and **bob** is selected. The products bob wished for come first. That is the whole suggestion rule, and it is one read:
 
 ```bash
-curl "http://localhost:9300/v4/databases/gifting/collections/wishes/indexes/recent/edges?source=bob"
+curl "http://localhost:8080/v4/databases/gifting/collections/wishes/indexes/recent/edges?source=bob"
 ```
 
 ```json
@@ -85,7 +85,7 @@ Pick **Headphones**, write a message and click **Send Headphones to bob**.
 Then go back to **Send** and send a **Camera** too. Each click sends one gift. Here are both in one request:
 
 ```bash
-curl -X POST "http://localhost:9300/v4/databases/gifting/collections/gifts/edges" \
+curl -X POST "http://localhost:8080/v4/databases/gifting/collections/gifts/edges" \
   -H "Content-Type: application/json" \
   -d '{
     "operations": [
@@ -124,7 +124,7 @@ The **Sent** tab shows both gifts, with the newest first.
 ![Two gifts from alice to bob](/images/guides/gifting/03-sent.png)
 
 ```bash
-curl "http://localhost:9300/v4/databases/gifting/collections/gifts/indexes/recent/edges?source=alice"
+curl "http://localhost:8080/v4/databases/gifting/collections/gifts/indexes/recent/edges?source=alice"
 ```
 
 ```json
@@ -162,7 +162,7 @@ curl "http://localhost:9300/v4/databases/gifting/collections/gifts/indexes/recen
 The line at the top of the app comes from two counts. `source=alice` counts gifts sent, and `target=alice` counts gifts received.
 
 ```bash
-curl "http://localhost:9300/v4/databases/gifting/collections/gifts/edges/count?source=alice"
+curl "http://localhost:8080/v4/databases/gifting/collections/gifts/edges/count?source=alice"
 ```
 
 ```json
@@ -170,7 +170,7 @@ curl "http://localhost:9300/v4/databases/gifting/collections/gifts/edges/count?s
 ```
 
 ```bash
-curl "http://localhost:9300/v4/databases/gifting/collections/gifts/edges/count?target=alice"
+curl "http://localhost:8080/v4/databases/gifting/collections/gifts/edges/count?target=alice"
 ```
 
 ```json
@@ -184,7 +184,7 @@ Change **You are** to **bob** and open **Received**. The same edges are there, r
 ![bob accepted the camera](/images/guides/gifting/04-received.png)
 
 ```bash
-curl -X POST "http://localhost:9300/v4/databases/gifting/collections/gifts/edges" \
+curl -X POST "http://localhost:8080/v4/databases/gifting/collections/gifts/edges" \
   -H "Content-Type: application/json" \
   -d '{
     "operations": [
@@ -202,7 +202,7 @@ curl -X POST "http://localhost:9300/v4/databases/gifting/collections/gifts/edges
 An `update` changes only the properties you send. The `id` is enough to find the gift. The product and the message stay as they were:
 
 ```bash
-curl "http://localhost:9300/v4/databases/gifting/collections/gifts/edges?ids=alice-1766412060000"
+curl "http://localhost:8080/v4/databases/gifting/collections/gifts/edges?ids=alice-1766412060000"
 ```
 
 ```json

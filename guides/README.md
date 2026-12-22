@@ -7,6 +7,6 @@ npm install
 npm run dev
 ```
 
-`npm run dev` sends `/v4` to a server on `http://localhost:9300`. Set `ACTIONBASE_URL` to use another one.
+`npm run dev` sends `/v4` to a server on `http://localhost:8080`. Set `ACTIONBASE_URL` to use another one.
 
 `npm run build` writes static files to `dist`. The [standalone image](../docker/standalone) serves them from the Actionbase server.

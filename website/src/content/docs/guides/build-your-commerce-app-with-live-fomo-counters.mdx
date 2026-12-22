@@ -18,10 +18,10 @@ You need Docker and a web browser.
 ## 1. Start the app
 
 ```bash
-docker run -p 9300:9300 ghcr.io/kakao/actionbase:standalone
+docker run -p 8080:8080 ghcr.io/kakao/actionbase:standalone
 ```
 
-Open `http://localhost:9300/commerce.html`. The app is on the left, and the **API calls** panel is on the right.
+Open `http://localhost:8080/commerce.html`. The app is on the left, and the **API calls** panel is on the right.
 
 ## 2. Set up
 
@@ -32,13 +32,13 @@ Click **Set up**. It creates the `commerce` database with three collections and 
 `wishes` holds one edge from a person to each product they wished for. The other two collections are for the live counters. This is how `views_by_minute` is made:
 
 ```bash
-curl -X POST "http://localhost:9300/v4/databases" \
+curl -X POST "http://localhost:8080/v4/databases" \
   -H "Content-Type: application/json" \
   -d '{"database": "commerce"}'
 ```
 
 ```bash
-curl -X POST "http://localhost:9300/v4/databases/commerce/collections" \
+curl -X POST "http://localhost:8080/v4/databases/commerce/collections" \
   -H "Content-Type: application/json" \
   -d '{
     "collection": "views_by_minute",
@@ -74,7 +74,7 @@ Click **Phone**. The page says **1 viewing now**. That is you. Click **Let 4 fri
 When a product page opens, the app writes a view to the slot of the current minute. While the page stays open, it writes again each time a new minute starts. The times below are examples.
 
 ```bash
-curl -X POST "http://localhost:9300/v4/databases/commerce/collections/views_by_minute/edges" \
+curl -X POST "http://localhost:8080/v4/databases/commerce/collections/views_by_minute/edges" \
   -H "Content-Type: application/json" \
   -d '{
     "operations": [
@@ -98,7 +98,7 @@ curl -X POST "http://localhost:9300/v4/databases/commerce/collections/views_by_m
 Every five seconds the app reads this minute and the one before it, in one call:
 
 ```bash
-curl "http://localhost:9300/v4/databases/commerce/collections/views_by_minute/edges/count?target=phone@2025-12-22T10:05,phone@2025-12-22T10:04"
+curl "http://localhost:8080/v4/databases/commerce/collections/views_by_minute/edges/count?target=phone@2025-12-22T10:05,phone@2025-12-22T10:04"
 ```
 
 ```json
@@ -121,7 +121,7 @@ Click **Wish**. The total goes from 3 wishes to 4, and so does **wished recently
 One click makes two writes. The first one saves the wish:
 
 ```bash
-curl -X POST "http://localhost:9300/v4/databases/commerce/collections/wishes/edges" \
+curl -X POST "http://localhost:8080/v4/databases/commerce/collections/wishes/edges" \
   -H "Content-Type: application/json" \
   -d '{
     "operations": [
@@ -139,7 +139,7 @@ If you already clicked **Wish**, this curl answers `idle`. The wish is there wit
 The second one adds alice to the slot of the current hour:
 
 ```bash
-curl -X POST "http://localhost:9300/v4/databases/commerce/collections/wishes_by_hour/edges" \
+curl -X POST "http://localhost:8080/v4/databases/commerce/collections/wishes_by_hour/edges" \
   -H "Content-Type: application/json" \
   -d '{
     "operations": [
@@ -157,7 +157,7 @@ curl -X POST "http://localhost:9300/v4/databases/commerce/collections/wishes_by_
 "Recently" means this hour and the two hours before it. The app reads three slots and **adds** them:
 
 ```bash
-curl "http://localhost:9300/v4/databases/commerce/collections/wishes_by_hour/edges/count?target=phone@2025-12-22T10,phone@2025-12-22T09,phone@2025-12-22T08"
+curl "http://localhost:8080/v4/databases/commerce/collections/wishes_by_hour/edges/count?target=phone@2025-12-22T10,phone@2025-12-22T09,phone@2025-12-22T08"
 ```
 
 ```json
@@ -187,7 +187,7 @@ Open **My wishes**. The list comes from the `recent` index, and the totals come 
 ![alice's wish list](/images/guides/commerce/04-my-wishes.png)
 
 ```bash
-curl "http://localhost:9300/v4/databases/commerce/collections/wishes/indexes/recent/edges?source=alice"
+curl "http://localhost:8080/v4/databases/commerce/collections/wishes/indexes/recent/edges?source=alice"
 ```
 
 ```json
@@ -198,7 +198,7 @@ curl "http://localhost:9300/v4/databases/commerce/collections/wishes/indexes/rec
 ```
 
 ```bash
-curl "http://localhost:9300/v4/databases/commerce/collections/wishes/edges/count?target=phone,cup"
+curl "http://localhost:8080/v4/databases/commerce/collections/wishes/edges/count?target=phone,cup"
 ```
 
 ```json

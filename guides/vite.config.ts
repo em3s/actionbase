@@ -3,6 +3,6 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   plugins: [react()],
-  server: { proxy: { '/v4': process.env.ACTIONBASE_URL ?? 'http://localhost:9300' } },
+  server: { proxy: { '/v4': process.env.ACTIONBASE_URL ?? 'http://localhost:8080' } },
   build: { rolldownOptions: { input: ['index.html', 'social.html', 'commerce.html', 'gifting.html'] } },
 });

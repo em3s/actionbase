@@ -18,10 +18,10 @@ You need Docker and a web browser.
 ## 1. Start the app
 
 ```bash
-docker run -p 9300:9300 ghcr.io/kakao/actionbase:standalone
+docker run -p 8080:8080 ghcr.io/kakao/actionbase:standalone
 ```
 
-Open `http://localhost:9300/social.html`. The app is on the left. The **API calls** panel is on the right. Open any call there to see it as curl, with its response.
+Open `http://localhost:8080/social.html`. The app is on the left. The **API calls** panel is on the right. Open any call there to see it as curl, with its response.
 
 ## 2. Set up
 
@@ -32,13 +32,13 @@ Click **Set up**. The app creates a database and three collections, then adds sa
 These are the first two calls:
 
 ```bash
-curl -X POST "http://localhost:9300/v4/databases" \
+curl -X POST "http://localhost:8080/v4/databases" \
   -H "Content-Type: application/json" \
   -d '{"database": "social"}'
 ```
 
 ```bash
-curl -X POST "http://localhost:9300/v4/databases/social/collections" \
+curl -X POST "http://localhost:8080/v4/databases/social/collections" \
   -H "Content-Type: application/json" \
   -d '{
     "collection": "follows",
@@ -66,7 +66,7 @@ You are **alice**. Open **People** and click **Follow** next to bob. His count g
 The click sends this:
 
 ```bash
-curl -X POST "http://localhost:9300/v4/databases/social/collections/follows/edges" \
+curl -X POST "http://localhost:8080/v4/databases/social/collections/follows/edges" \
   -H "Content-Type: application/json" \
   -d '{
     "operations": [
@@ -93,7 +93,7 @@ To unfollow, the app sends the same body with `"op": "delete"` and a newer versi
 The People tab reads all the counts in one call:
 
 ```bash
-curl "http://localhost:9300/v4/databases/social/collections/follows/edges/count?target=bob,carol"
+curl "http://localhost:8080/v4/databases/social/collections/follows/edges/count?target=bob,carol"
 ```
 
 ```json
@@ -110,7 +110,7 @@ curl "http://localhost:9300/v4/databases/social/collections/follows/edges/count?
 To know which button to show, the app asks whether alice follows each person. Only the edges that exist come back.
 
 ```bash
-curl "http://localhost:9300/v4/databases/social/collections/follows/edges?source=alice&target=bob,carol"
+curl "http://localhost:8080/v4/databases/social/collections/follows/edges?source=alice&target=bob,carol"
 ```
 
 ```json
@@ -123,7 +123,7 @@ curl "http://localhost:9300/v4/databases/social/collections/follows/edges?source
 Now click bob's name, then **3 followers**. The list comes from the `recent` index:
 
 ```bash
-curl "http://localhost:9300/v4/databases/social/collections/follows/indexes/recent/edges?target=bob"
+curl "http://localhost:8080/v4/databases/social/collections/follows/indexes/recent/edges?target=bob"
 ```
 
 ```json
@@ -144,7 +144,7 @@ curl "http://localhost:9300/v4/databases/social/collections/follows/indexes/rece
 Open **Feed**. It was empty before, and now it shows bob's posts. Click **Like** on the first one.
 
 ```bash
-curl -X POST "http://localhost:9300/v4/databases/social/collections/likes/edges" \
+curl -X POST "http://localhost:8080/v4/databases/social/collections/likes/edges" \
   -H "Content-Type: application/json" \
   -d '{
     "operations": [
@@ -168,13 +168,13 @@ The feed takes three steps.
 1. Read who alice follows.
 
    ```bash
-   curl "http://localhost:9300/v4/databases/social/collections/follows/indexes/recent/edges?source=alice"
+   curl "http://localhost:8080/v4/databases/social/collections/follows/indexes/recent/edges?source=alice"
    ```
 
 2. Read the posts of each person.
 
    ```bash
-   curl "http://localhost:9300/v4/databases/social/collections/posts/indexes/recent/edges?source=bob"
+   curl "http://localhost:8080/v4/databases/social/collections/posts/indexes/recent/edges?source=bob"
    ```
 
    ```json
@@ -190,7 +190,7 @@ The feed takes three steps.
 3. Read the like counts of all those posts in one call.
 
    ```bash
-   curl "http://localhost:9300/v4/databases/social/collections/likes/edges/count?target=dog,stream"
+   curl "http://localhost:8080/v4/databases/social/collections/likes/edges/count?target=dog,stream"
    ```
 
    ```json
