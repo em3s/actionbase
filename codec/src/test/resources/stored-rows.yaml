@@ -4,16 +4,16 @@
     schema: {"type": "edge", "source": {"type": "string"}, "target": {"type": "string"}, "properties": [{"name": "price", "type": "long", "nullable": true}, {"name": "memo", "type": "string", "nullable": true}, {"name": "createdAt", "type": "long", "nullable": false}], "direction": "both", "indexes": [{"name": "recent", "fields": [{"name": "createdAt", "order": "desc"}]}, {"name": "cheap", "fields": [{"name": "price", "order": "asc"}, {"name": "createdAt", "order": "desc"}]}]}
   when:
     - {"op": "insert", "edge": {"version": 100, "source": "alice", "target": "phone", "properties": {"price": 10, "memo": "gift", "createdAt": 100}}}
-    - {"op": "insert", "edge": {"version": 110, "source": "alice", "target": "book", "properties": {"price": 5, "createdAt": 110}}}
+    - {"op": "insert", "edge": {"version": 110, "source": "alice", "target": "book", "properties": {"price": 5, "createdAt": 110, "memo": null}}}
     - {"op": "insert", "edge": {"version": 120, "source": "bob", "target": "phone", "properties": {"price": 10, "memo": "", "createdAt": 120}}}
     - {"op": "insert", "edge": {"version": 130, "source": "alice", "target": "cup", "properties": {"price": null, "memo": "한글", "createdAt": 130}}}
     - {"op": "update", "edge": {"version": 200, "source": "alice", "target": "phone", "properties": {"price": 12}}}
     - {"op": "update", "edge": {"version": 210, "source": "alice", "target": "phone", "properties": {"memo": null}}}
-    - {"op": "insert", "edge": {"version": 140, "source": "bob", "target": "book", "properties": {"price": 7, "createdAt": 140}}}
+    - {"op": "insert", "edge": {"version": 140, "source": "bob", "target": "book", "properties": {"price": 7, "createdAt": 140, "memo": null}}}
     - {"op": "delete", "edge": {"version": 220, "source": "bob", "target": "book", "properties": {}}}
-    - {"op": "insert", "edge": {"version": 150, "source": "carol", "target": "cup", "properties": {"price": 1, "createdAt": 150}}}
+    - {"op": "insert", "edge": {"version": 150, "source": "carol", "target": "cup", "properties": {"price": 1, "createdAt": 150, "memo": null}}}
     - {"op": "delete", "edge": {"version": 230, "source": "carol", "target": "cup", "properties": {}}}
-    - {"op": "insert", "edge": {"version": 240, "source": "carol", "target": "cup", "properties": {"price": 2, "createdAt": 240}}}
+    - {"op": "insert", "edge": {"version": 240, "source": "carol", "target": "cup", "properties": {"price": 2, "createdAt": 240, "memo": null}}}
   then:
     "1c7e98ee34626f6f6b002b2930003b297e2983": "0000000000000001"
     "2127fe003470686f6e65002b2930003b297c29832b173995a7d37fffffffffffff8734626f6200": "2c80000000000000782b098d42c32c800000000000000a2b0b5e8cd734002b333f93262c8000000000000078"
@@ -70,7 +70,7 @@
     schema: {"type": "edge", "source": {"type": "long"}, "target": {"type": "string"}, "properties": [{"name": "p_boolean", "type": "boolean", "nullable": true}, {"name": "p_byte", "type": "byte", "nullable": true}, {"name": "p_short", "type": "short", "nullable": true}, {"name": "p_int", "type": "int", "nullable": true}, {"name": "p_long", "type": "long", "nullable": true}, {"name": "p_float", "type": "float", "nullable": true}, {"name": "p_double", "type": "double", "nullable": true}, {"name": "p_string", "type": "string", "nullable": true}, {"name": "p_object", "type": "object", "nullable": true}], "direction": "in", "indexes": [{"name": "up", "fields": [{"name": "p_boolean", "order": "asc"}, {"name": "p_byte", "order": "asc"}, {"name": "p_short", "order": "asc"}, {"name": "p_int", "order": "asc"}, {"name": "p_long", "order": "asc"}, {"name": "p_float", "order": "asc"}, {"name": "p_double", "order": "asc"}, {"name": "p_string", "order": "asc"}]}, {"name": "down", "fields": [{"name": "p_boolean", "order": "desc"}, {"name": "p_byte", "order": "desc"}, {"name": "p_short", "order": "desc"}, {"name": "p_int", "order": "desc"}, {"name": "p_long", "order": "desc"}, {"name": "p_float", "order": "desc"}, {"name": "p_double", "order": "desc"}, {"name": "p_string", "order": "desc"}]}]}
   when:
     - {"op": "insert", "edge": {"version": 1, "source": 7, "target": "full", "properties": {"p_boolean": true, "p_byte": -1, "p_short": 300, "p_int": -70000, "p_long": 1099511627776, "p_float": 1.5, "p_double": -2.25, "p_string": "a\"b", "p_object": {"k": [1, "two", null]}}}}
-    - {"op": "insert", "edge": {"version": 2, "source": 7, "target": "empty", "properties": {}}}
+    - {"op": "insert", "edge": {"version": 2, "source": 7, "target": "empty", "properties": {"p_boolean": null, "p_byte": null, "p_short": null, "p_int": null, "p_long": null, "p_float": null, "p_double": null, "p_string": null, "p_object": null}}}
     - {"op": "insert", "edge": {"version": 3, "source": -7, "target": "zero", "properties": {"p_boolean": false, "p_byte": 0, "p_short": 0, "p_int": 0, "p_long": 0, "p_float": 0.0, "p_double": 0.0, "p_string": "", "p_object": {}}}}
   then:
     "1391e8603466756c6c002bfd961a9a297e2983": "0000000000000001"
@@ -93,7 +93,7 @@
   when:
     - {"op": "insert", "edge": {"version": 100, "id": 1, "source": "alice", "target": "phone", "properties": {"amount": 1000, "paidAt": 100}}}
     - {"op": "insert", "edge": {"version": 110, "id": 2, "source": "alice", "target": "phone", "properties": {"amount": 2000, "paidAt": 110}}}
-    - {"op": "insert", "edge": {"version": 120, "id": 3, "source": "bob", "target": "book", "properties": {"paidAt": 120}}}
+    - {"op": "insert", "edge": {"version": 120, "id": 3, "source": "bob", "target": "book", "properties": {"paidAt": 120, "amount": null}}}
     - {"op": "update", "edge": {"version": 200, "id": 2, "source": "alice", "target": "phone", "properties": {"amount": 2500}}}
     - {"op": "delete", "edge": {"version": 210, "id": 3, "source": "bob", "target": "book", "properties": {}}}
   then:
@@ -115,9 +115,9 @@
     schema: {"type": "immutableEdge", "source": {"type": "string"}, "target": {"type": "string"}, "properties": [{"name": "at", "type": "long", "nullable": false}, {"name": "memo", "type": "string", "nullable": true}], "direction": "out", "indexes": [{"name": "at", "fields": [{"name": "at", "order": "asc"}]}]}
   when:
     - {"op": "insert", "edge": {"version": 100, "source": "alice", "target": "phone", "properties": {"at": 100, "memo": "first"}}}
-    - {"op": "insert", "edge": {"version": 110, "source": "alice", "target": "phone", "properties": {"at": 110}}}
-    - {"op": "insert", "edge": {"version": 120, "source": "alice", "target": "book", "properties": {"at": 120}}}
-    - {"op": "insert", "edge": {"version": 130, "source": "bob", "target": "book", "properties": {"at": 130}}}
+    - {"op": "insert", "edge": {"version": 110, "source": "alice", "target": "phone", "properties": {"at": 110, "memo": null}}}
+    - {"op": "insert", "edge": {"version": 120, "source": "alice", "target": "book", "properties": {"at": 120, "memo": null}}}
+    - {"op": "insert", "edge": {"version": 130, "source": "bob", "target": "book", "properties": {"at": 130, "memo": null}}}
   then:
     "3cebaa4134616c696365002bb7d2c9db297c29822bfbc269dd2c80000000000000643470686f6e6500": "2c80000000000000642bfbc269dd2c80000000000000642b0b5e8cd734666972737400"
     "3cebaa4134616c696365002bb7d2c9db297c29822bfbc269dd2c800000000000006e3470686f6e6500": "2c800000000000006e2bfbc269dd2c800000000000006e2b0b5e8cd705"
@@ -130,7 +130,7 @@
     schema: {"type": "vertex", "id": {"type": "string"}, "properties": [{"name": "name", "type": "string", "nullable": false}, {"name": "age", "type": "int", "nullable": true}]}
   when:
     - {"op": "insert", "vertex": {"version": 100, "id": "alice", "properties": {"name": "Alice", "age": 30}}}
-    - {"op": "insert", "vertex": {"version": 110, "id": "bob", "properties": {"name": "Bob"}}}
+    - {"op": "insert", "vertex": {"version": 110, "id": "bob", "properties": {"name": "Bob", "age": null}}}
     - {"op": "update", "vertex": {"version": 200, "id": "alice", "properties": {"age": 31}}}
     - {"op": "delete", "vertex": {"version": 210, "id": "bob", "properties": {}}}
   then:

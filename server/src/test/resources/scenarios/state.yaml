@@ -24,6 +24,23 @@
     collections/likes/edges?source=alice&target=phone: {edges: [{version: 200, properties: {price: 12, memo: gift}}]}
     collections/likes/indexes/cheap/edges?source=alice: {edges: [{target: phone, properties: {price: 12, memo: gift}}]}
 
+- name: an insert over an edge keeps the properties it is not given and clears a null
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone, properties: {price: 10, memo: gift}}}]}}
+  when: {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 200, source: alice, target: phone, properties: {price: null}}}]}}
+  then:
+    reply: {results: [{status: updated}]}
+    collections/likes/edges?source=alice&target=phone: {edges: [{version: 200, properties: {price: null, memo: gift}}]}
+    collections/likes/edges/count?source=alice: {counts: [{count: 1}]}
+
+- name: an insert that arrives late fills only what no newer write has set
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 200, source: alice, target: phone, properties: {price: 12}}}]}}
+  when: {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone, properties: {price: 10, memo: gift}}}]}}
+  then:
+    reply: {results: [{status: updated}]}
+    collections/likes/edges?source=alice&target=phone: {edges: [{version: 200, properties: {price: 12, memo: gift}}]}
+
 - name: an unlike removes the edge from gets, indexes and counts
   given:
     - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone}}, {op: insert, edge: {version: 100, source: alice, target: book}}]}}

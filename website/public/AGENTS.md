@@ -60,7 +60,7 @@ Then fill in the schema:
 And in each write:
 
 - **`version`**: the time of the event in milliseconds. The largest one wins, so late and repeated writes are safe. Do not send a constant.
-- **`op`**: `insert` writes the whole edge, also over an old one. `update` changes only the properties you send. `delete` removes the edge.
+- **`op`**: `insert` creates the edge, or changes it if it is there. `update` never creates one. Both change only the properties you send, and a `null` clears one. `delete` removes the edge.
 
 ## 4. Patterns
 

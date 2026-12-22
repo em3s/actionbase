@@ -41,11 +41,13 @@ HTTP/1.1 200 OK
 }
 ```
 
-| Operation | What it does                                                                           |
-| --------- | -------------------------------------------------------------------------------------- |
-| `insert`  | Writes the whole edge. A property you leave out becomes `null`.                        |
-| `update`  | Changes only the properties you send. A `null` clears one. It does not create an edge. |
-| `delete`  | Removes the edge. Only the key and `version` matter, except for an immutable edge.     |
+| Operation | What it does                                                                       |
+| --------- | ---------------------------------------------------------------------------------- |
+| `insert`  | Creates the edge, or changes it if it is there. Needs every required property.     |
+| `update`  | Changes the edge if it is there. It does not create one.                           |
+| `delete`  | Removes the edge. Only the key and `version` matter, except for an immutable edge. |
+
+`insert` and `update` change only the properties you send. What you leave out stays as it is, and a `null` clears it. A deleted edge has no properties left, so inserting it again starts empty.
 
 The whole request is checked first. If one operation is wrong, the answer is `400` and nothing is written.
 

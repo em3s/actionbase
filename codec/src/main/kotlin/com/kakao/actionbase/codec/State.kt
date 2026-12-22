@@ -44,8 +44,6 @@ private fun Versioned?.next(
     when {
         this != null && event.version < version -> this
         event.op == Op.DELETE -> Versioned(event.version, null)
-        event.properties[name] != null -> Versioned(event.version, event.properties[name])
-        event.op == Op.UPDATE && name !in event.properties -> this
-        event.op == Op.INSERT && this?.version == event.version -> this
-        else -> Versioned(event.version, null)
+        name in event.properties -> Versioned(event.version, event.properties[name])
+        else -> this
     }

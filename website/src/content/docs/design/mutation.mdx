@@ -57,7 +57,7 @@ The result is the same in any order, and sending a write twice does no harm. So 
 
 Give each action its own `version`. If an `insert` and a `delete` have the same one, the one that arrives last wins, so their order matters.
 
-Properties have versions too. An `update` changes only the ones it names, and an older one cannot undo a newer one.
+Properties have versions too. An `insert` or `update` changes only the ones it names, and an older write cannot undo a newer one.
 
 <details>
 <summary>All state transitions</summary>
