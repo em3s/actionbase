@@ -5,6 +5,11 @@
     reply: {error: {code: bad_request, message: "'price' must be long, got 'cheap'"}}
     collections/likes/edges/count?source=alice: {counts: [{count: 0}]}
 
+- name: an object is not a string
+  given: []
+  when: {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 1, source: {name: alice}, target: phone}}]}}
+  then: {reply: {error: {code: bad_request}}}
+
 - name: a property outside the schema is refused
   given: []
   when: {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone, properties: {color: red}}}]}}
