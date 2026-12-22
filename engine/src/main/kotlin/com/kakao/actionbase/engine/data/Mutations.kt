@@ -229,7 +229,7 @@ private fun status(
         else -> Status.UPDATED
     }
 
-private fun State.visible(): State = copy(createdAt = null, deletedAt = null)
+private fun State.visible(): State = copy(createdAt = null, deletedAt = null, properties = properties.filterValues { it.value != null })
 
 private fun Operation.withJson(schema: Schema): Operation {
     val objects = schema.properties.filter { it.type == Type.OBJECT }.map { it.name }

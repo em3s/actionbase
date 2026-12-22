@@ -19,11 +19,19 @@ v4 has no v2 or v3 endpoints. Plan to switch the servers and all of their apps a
 | Queries with several steps        | One request per step from your app                          |
 | Prepared queries                  | Keep the query in your app                                  |
 | `total` in a scan                 | [Count](/api-references/query/#count)                       |
-| `INSERT_MERGE`                    | An `update` keeps what you leave out. An `insert` clears it |
 | Admin APIs                        | The tools of your storage                                   |
 | Metadata in MySQL                 | Kept in the storage                                         |
 
 The rows of `groups` and `caches` stay in HBase, but v4 neither reads nor updates them.
+
+## What an insert does now
+
+In v3, an insert over an existing edge cleared the properties it left out, unless `INSERT_MERGE` was on. In v4, every insert keeps them.
+
+- **If your app left a property out to clear it**, send it as `null`. Otherwise the old value stays, and there is no error.
+- **If you used `INSERT_MERGE`**, keep using `insert`. But send every required property each time, or the answer is `400`.
+
+This holds for vertices too. Immutable edges are never merged.
 
 ## Paths
 
