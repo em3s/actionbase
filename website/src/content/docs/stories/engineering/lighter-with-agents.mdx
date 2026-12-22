@@ -1,0 +1,70 @@
+---
+title: A Lighter Actionbase, Written with Agents
+description: How v4 was rewritten by vibe coding, and what kept it honest
+category: Engineering
+sidebar:
+  order: 22
+---
+
+v4 keeps the core of v3, with about 7% of its server code. A person decided what to keep. Coding agents wrote almost all of the code.
+
+## Why start over
+
+v3 needed HBase, MySQL and Kafka before it could store one like. Its API was a layer around the v2 engine, so two generations of code lived together. Every change had to understand both.
+
+We could have cleaned it up piece by piece. But the hard part was never typing the code. It was knowing which parts mattered.
+
+## One thing could not change
+
+Services have years of rows in HBase. Nobody can move them all or write them again. So we fixed one rule before any code was written:
+
+> The bytes in storage stay the same. Everything else may change.
+
+That one rule made the rest free. There is no v2 or v3 layer in v4. The API, the names, the logs and the metadata are all new. If you register your definitions again, the old rows are simply there.
+
+## How it went
+
+```mermaid
+flowchart LR
+    P[A person decides what to keep] --> D[Documents say how it works]
+    D --> A[Agents write the code]
+    A --> T{Do the old rows and the documents agree?}
+    T -->|no| A
+    T -->|yes| R[A person reads the code]
+    R --> P
+```
+
+- **Decide by asking.** Do we need a separate queue? Should Redis hold everything? Short questions like these removed more code than any refactoring.
+- **Documents came first.** Each example in the API reference runs as a test. When the page and the server disagree, the build fails.
+- **Real rows were the judge.** We ran a v3 server, let it write to HBase, and kept the rows. v4 must read them, change them, and write the same bytes.
+- **Fewer tests, each with a reason.** A test stays only if we can say which rule it protects. Given, when and then are plain YAML, so a person can read them.
+
+## What went wrong
+
+Agents write quickly, and they are wrong with the same confidence. These are some of the things we caught:
+
+- **Two servers could hold one lock.** HBase can accept a put in the same millisecond as a delete, and then hide it. In a stress test this happened 381 times in 2,000 tries. v3 had the same risk. Now a lock is read back before it counts.
+- **Tenants were dropped as unused.** They were not. A person noticed, and they came back.
+- **An object was stored as text.** A JSON object sent as a name became `{a=1}`. No test had asked. We found it while writing a guide for agents.
+- **A change was merged that did not compile.** The check ran, but nobody waited for its answer. After that, only a passing test could merge.
+
+Reading the code was not enough to find them. It took real storage, real use, and a person who knew what the product was for.
+
+## Before and after
+
+|                         | v3                     | v4                                                 |
+| ----------------------- | ---------------------- | -------------------------------------------------- |
+| Server code             | 50,451 lines           | 3,431 lines                                        |
+| Tests                   | 51,758 lines           | 2,200 lines                                        |
+| Needed to run           | HBase, MySQL and Kafka | One storage: HBase, SlateDB or Redis               |
+| Libraries in the server | 162                    | 91 with SlateDB or Redis, 98 with HBase            |
+| Size of the server      | 225 MB                 | 128 MB with SlateDB, 70 with Redis, 153 with HBase |
+
+Lines are counted in the server modules, with their storage and log modules, and without the CLI and the website. Part of the difference is features we removed: aggregations, queries of several steps, and admin APIs. [Migrate to v4](/operations/migrate-to-v4/) lists them. v4 has not yet carried the production traffic that v3 has.
+
+## What we learned
+
+- Writing code became cheap. Deciding what not to have did not.
+- One firm rule is worth more than many guidelines. An agent can check bytes. It cannot check "keep it compatible".
+- Give agents something real to be wrong against: old data, runnable documents, a server killed in the middle of a write.
+- Small code is also for agents. When the whole server fits in one reading, the next change is easier for everyone.
