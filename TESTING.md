@@ -18,8 +18,8 @@ fun `모든 저장소는 같은 연산에 같은 답을 낸다`(
 
 ```yaml
 - name: 이미 있으면 새로 넣지 않는다
-  given: [{putIfAbsent: {lock: alice}}]
-  when: {putIfAbsent: {lock: bob}}
+  given: [{ putIfAbsent: { lock: alice } }]
+  when: { putIfAbsent: { lock: bob } }
   then: false
 ```
 
@@ -35,12 +35,12 @@ fun `모든 저장소는 같은 연산에 같은 답을 낸다`(
 
 ## What we test
 
-| Test                                   | Rule                                                       |
-| -------------------------------------- | ---------------------------------------------------------- |
-| `StoredRowsTest` in `codec`            | Stored bytes never change                                  |
-| `StorageContract` in `engine`          | Every storage gives the same answer to the same operation  |
-| `ScenarioTest` in `server`             | The API behaves as promised, also when a request is wrong  |
-| `DocumentTest` in `server`             | The documentation is true                                  |
+| Test                          | Rule                                                      |
+| ----------------------------- | --------------------------------------------------------- |
+| `StoredRowsTest` in `codec`   | Stored bytes never change                                 |
+| `StorageContract` in `engine` | Every storage gives the same answer to the same operation |
+| `ScenarioTest` in `server`    | The API behaves as promised, also when a request is wrong |
+| `DocumentTest` in `server`    | The documentation is true                                 |
 
 A new storage extends `StorageContract` and runs it against the real thing.
 

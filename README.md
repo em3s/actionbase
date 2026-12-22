@@ -49,25 +49,25 @@ It does not do general graph queries, analytics or transactions across edges. If
 
 ## Pick a storage
 
-| Storage | For                                                    |
-| ------- | ------------------------------------------------------ |
-| HBase   | Large services with many servers                       |
-| SlateDB | One server, on local disk or object storage            |
-| Redis   | Append-only edges and queues                           |
-| Memory  | Tests and trials                                       |
+| Storage | For                                         |
+| ------- | ------------------------------------------- |
+| HBase   | Large services with many servers            |
+| SlateDB | One server, on local disk or object storage |
+| Redis   | Append-only edges and queues                |
+| Memory  | Tests and trials                            |
 
 See [Storage Backends](https://kakao.github.io/actionbase/design/storage-backends/).
 
 ## Code
 
-| Module                                             | What it is                                              |
-| -------------------------------------------------- | ------------------------------------------------------- |
-| `codec`                                            | Model, state and row encoding. Runs on Java 8 for Spark |
-| `engine`                                           | Definitions, mutations, queries and queues              |
-| `server`                                           | REST API on Spring WebFlux                              |
-| `storage-hbase`, `storage-slatedb`, `storage-redis` | Storage backends                                       |
-| `log-kafka`, `log-s2`                              | WAL and CDC. The HBase one is in `storage-hbase`        |
-| `cli`                                              | Command-line client, in Go                              |
+| Module                                              | What it is                                              |
+| --------------------------------------------------- | ------------------------------------------------------- |
+| `codec`                                             | Model, state and row encoding. Runs on Java 8 for Spark |
+| `engine`                                            | Definitions, mutations, queries and queues              |
+| `server`                                            | REST API on Spring WebFlux                              |
+| `storage-hbase`, `storage-slatedb`, `storage-redis` | Storage backends                                        |
+| `log-kafka`, `log-s2`                               | WAL and CDC. The HBase one is in `storage-hbase`        |
+| `cli`                                               | Command-line client, in Go                              |
 
 ## Contribute
 
@@ -90,4 +90,3 @@ distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
 WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
 License for the specific language governing permissions and limitations under
 the License.
-
