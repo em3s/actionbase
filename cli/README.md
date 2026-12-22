@@ -85,13 +85,6 @@ Each archive holds a single directory named after the archive, with the binary i
 Review the draft, write the release notes, and click **Publish**. Leave *Set as the latest
 release* unchecked, so the badge stays on the server release.
 
-Afterwards, update `Formula/actionbase.rb` to point at the new tag. Its `sha256` is the hash
-of GitHub's generated **source** tarball, not of any archive listed in `checksums.txt`:
-
-```bash
-curl -sL https://github.com/kakao/actionbase/archive/refs/tags/cli/1.0.0.tar.gz | shasum -a 256
-```
-
 To reproduce the archives locally:
 
 ```bash
