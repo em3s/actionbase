@@ -3,231 +3,93 @@ title: FAQ
 description: Frequently asked questions about Actionbase
 ---
 
-## General Questions
+## General
 
 ### What is Actionbase?
 
-Actionbase is a database for serving user interactions at scale, spanning three axes — user–user (U2U), user–item (U2I), and item–item (I2I).
+A database for user interactions: who did what to which target. It prepares counts and indexes when you write, so reads are simple lookups. It is not a general graph database.
 
-It models every interaction the same way — **who** did **what** to which **target** — and materializes read-optimized structures at write time. Reads use bounded access patterns (GET, SCAN, COUNT).
+### When should I not use it?
 
-Actionbase is not a general-purpose graph database. It focuses on serving user interactions with predictable read patterns.
+- A single database handles your workload well
+- You need general graph queries, joins or transactions
+- You need analytics. Send the [CDC](/operations/wal-cdc/) to a system made for that
 
-### Why is it called Actionbase?
+### Is it ready for production?
 
-The name reflects what it stores: user actions, modeled as interactions.
+Actionbase has run at Kakao for years, at over a million requests per minute. v4 is a new, smaller code base on the same stored rows. The guides for running it in production are still being written, so expect some rough edges.
 
-### What do "interactions" and "activities" mean in Actionbase?
+### Where does it come from?
 
-An interaction captures a user action (like, view, follow) as an explicit **who → what → target** relationship with schema-defined properties.
+Kakao started it in 2023 and opened it in January 2026. The name says what it stores: user actions. See [Path to Open Source](/project/path-to-open-source/).
 
-Internally, interactions are represented as edges in a graph. The terms "interaction" and "activity" are used interchangeably.
+## Data model
 
-### What problems does Actionbase solve?
+### What does an edge look like?
 
-- **U2U** — follow relationships, follower/following counts, timelines
-- **U2I** — likes, reactions, view history, and their counts
-- **I2I** — related products and similar-content relations
+It has a `source` (who), a `target` (what), a `version` (when) and `properties` that you define in a [schema](/design/schema/). Each kind of interaction, such as likes or views, is a collection.
 
-Instead of reimplementing indexing, ordering, and counting logic per service, Actionbase pre-computes these at write time.
+### What is the difference between an edge and a multi edge?
 
-### When should I NOT use Actionbase?
+- **Edge**: one per source and target. A like is there or not.
+- **Multi edge**: many per source and target, each with its own `id`. alice can order the same phone twice.
 
-- A single database instance handles your workload
-- You need general-purpose graph queries or traversals
-- Your team doesn't have HBase operational experience
-- You're not hitting scaling walls yet
+For facts that never change, such as a view history, there is also the **immutable edge**.
 
-### Is Actionbase production-ready?
+### Can I store users or products?
 
-Actionbase has been running in production at Kakao for years—serving Kakao services, primarily KakaoTalk Gift—handling over a million requests per minute.
+Yes. A `vertex` collection stores things by `id`. See [Vertex](/api-references/metadata/#vertex).
 
-However, as an open source project, Actionbase is just getting started. Documentation for production deployment (Kubernetes, HBase operations) is still in progress. Early adopters should expect some rough edges.
+### What if writes arrive out of order?
 
-### What is the history of Actionbase?
+The largest `version` wins, whatever the order. See [Mutation](/design/mutation/#versions-decide).
 
-Development started at Kakao in 2023. After deployment to KakaoTalk Gift, it was open-sourced in January 2026 — see [Path to Open Source](/project/path-to-open-source/).
+## Running it
 
-## Data Model
+### What do I need?
 
-### What data model does Actionbase use?
+One server and one [storage](/design/storage-backends/). To try it, one container is enough: see [Quick Start](/quick-start/). There is no separate metadata database, and no Kafka unless you want a log there.
 
-Actionbase uses a property graph model:
+### Do I need HBase?
 
-- **Source**: who (e.g., user)
-- **Target**: what (e.g., product, content)
-- **Properties**: schema-defined attributes (e.g., `created_at`, `reaction_type`)
+No. HBase is one of the choices. SlateDB runs from a single server on local disk or object storage.
 
-Each interaction type (likes, views, follows) is defined as a separate table with its own schema.
+### Why did Kakao choose HBase?
 
-### What is the difference between unique-edge and multi-edge?
+It scales out, keeps data safe, and takes large bulk loads well.
 
-- **Unique-edge**: One edge per (source, target) pair. Identified by source and target.
-- **Multi-edge**: Multiple edges per (source, target) pair. Each edge has a unique `id`.
+### Can I run several servers?
 
-Unique-edge fits likes, follows, recent views. Multi-edge fits cases like gift records where the same user can send multiple gifts to the same recipient.
-
-> **Note:** Current documentation focuses on unique-edge. Multi-edge documentation will be expanded later.
-
-### Does Actionbase support vertices (entity data)?
-
-Currently, Actionbase focuses on edges (interactions). Entity data like user profiles or product information is typically stored elsewhere (e.g., RDB).
-
-Vertex support is planned for future releases. In the meantime, self-edges (source = target) can be used as a workaround for simple entity storage.
-
-### Does Actionbase support schemas?
-
-Yes. Schemas define:
-
-- Source and target identifier types (int, long, string, etc.)
-- Interaction properties and their types
-
-Schemas determine which read-optimized structures (indexes, counts) are built at write time — see [Schema](/design/schema/) and [Metadata API](/api-references/metadata/).
-
-### What are some example interaction models?
-
-**Recent views**
-
-- Source: `user_id`
-- Target: `product_id`
-- Properties: `created_at`
-
-**Reactions**
-
-- Source: `user_id`
-- Target: `content_id`
-- Properties: `created_at`, `reaction_type`
-
-## Architecture
-
-### How does Actionbase handle writes?
-
-Actionbase processes interactions using a state-based [mutation](/design/mutation/) model:
-
-1. Read current state
-2. Apply incoming interaction as a state transition
-3. Persist resulting state and read-optimized structures
-
-Even if events arrive out of order, the final state remains consistent.
-
-### What is write-time optimization?
-
-Actionbase pre-computes State, Index, and Count structures when edges are written. This enables simple GET, COUNT, SCAN reads without query-time computation.
-
-1. **State** — current relationship between source and target
-2. **Index** — ordered structures based on properties (e.g., `created_at DESC`)
-3. **Count** — counters (e.g., number of likes per item)
-
-[Core Concepts](/design/concepts/#write-time-optimization).
-
-### How does Actionbase handle out-of-order events?
-
-Clients attach timestamps to events. Actionbase uses these timestamps to compute the correct final state, regardless of arrival order — see [Mutation](/design/mutation/).
-
-## Storage and Infrastructure
-
-### What storage backends does Actionbase support?
-
-Storage is abstracted in Actionbase. Any backend that meets the interface requirements can be plugged in. HBase is the current implementation; lighter backends are planned — see [Storage Backends](/design/storage-backends/).
-
-### What HBase versions are supported?
-
-Tested with HBase 2.4 and 2.5. No strict version requirements.
-
-### Why use HBase?
-
-At Kakao, two storage options met the interface requirements at this scale: HBase and Redicoke (Kakao's distributed KV store with Redis protocol).
-
-Both provide horizontal scalability, durability, and low-latency random reads/writes. We chose HBase because it was better suited for large data migrations via bulk loading.
-
-> **Note:** Bulk loading is part of the pipeline component. The initial open source release focused on Actionbase core; pipeline release is in progress.
-
-## Streaming and Data Pipelines
+Yes, with HBase or Redis. SlateDB and memory allow one server.
 
 ### What are WAL and CDC?
 
-- **WAL (Write-Ahead Log)** — records incoming events as-is for replay and recovery
-- **CDC (Change Data Capture)** — records resulting state after mutation for downstream sync
+The WAL records each write as it came in, before it is applied. The CDC records what it changed. Both are optional, and go to Kafka, HBase or S2. See [WAL and CDC](/operations/wal-cdc/).
 
-Both are accessible via Kafka consumers.
+### How do I handle very many writes?
 
-### How does Actionbase support analytics and pipelines?
+Write with `mode=async`. The server puts the write in the WAL and answers at once. A consumer of yours then sends it back at a steady pace. [Recent Views](/stories/use-cases/kakaotalk-gift-recent-views/) tells how Kakao does it.
 
-WAL and CDC streams can feed analytics systems, async processors, background jobs, or data migrations.
+### Is there authentication?
 
-### Can Actionbase handle high write throughput?
+No. Keep the server on a private network or behind a gateway.
 
-For high-frequency interactions (e.g., [recent views](/stories/use-cases/kakaotalk-gift-recent-views/)), Actionbase uses async processing via Spark Streaming:
+### Which languages can I use?
 
-1. Request queued to WAL, response returned immediately
-2. Async processor (Spark Streaming) consumes queued WAL entries and sends mutations back to Actionbase
-3. Mutations are throttled and applied in background
-
-This minimizes latency while sustaining throughput. Data is typically reflected within tens of milliseconds. Designed to remain stable even when traffic exceeds normal capacity.
-
-> **Note:** The pipeline component is currently internal. Open source release is in progress.
+Any that speaks HTTP. See the [API References](/api-references/).
 
 ## Comparison
 
-### How does Actionbase compare to Neo4j?
+### And Neo4j?
 
-Actionbase is not a general-purpose graph database.
+Neo4j answers general graph queries. Actionbase answers three simple questions at scale: get, count and scan.
 
-- **Neo4j** — general-purpose graph queries, traversals
-- **Actionbase** — bounded access patterns (GET, SCAN, COUNT) for user interactions
+### And a relational database?
 
-### How does Actionbase compare to traditional RDBMS?
-
-Actionbase is not a replacement for RDBMS.
-
-- **RDBMS** — general-purpose, transactional
-- **Actionbase** — specialized for user interactions at scale, with write-time materialization
-
-For most teams, a well-tuned RDBMS handles this fine. Actionbase exists for cases where that stopped being true.
-
-## Use Cases
-
-### What are typical use cases for Actionbase?
-
-- Like buttons and reaction counts
-- "Recently viewed" lists
-- Follow/following feeds and follower counts
-- Related products and similar-content lists
-- Per-user interaction histories
-
-When these outgrow your RDBMS—sharding gets painful, caches drift—Actionbase can take over.
-
-## Getting Started
-
-### What are the system requirements?
-
-**Local (development)** — see [Quick Start](/quick-start/)
-
-- Java 17
-- In-memory storage, no external dependencies
-
-**Production** — documentation in progress, see [Roadmap](https://github.com/kakao/actionbase/blob/main/ROADMAP.md)
-
-- Java 17
-- 4 GB+ memory recommended (scales out horizontally)
-- Requires: HBase, Kafka, JDBC-compatible database for metadata (to be consolidated)
-
-### How do I get started?
-
-[Quick Start](/quick-start/).
-
-### Do I need to set up HBase separately?
-
-Yes — documentation in progress, see [Roadmap](https://github.com/kakao/actionbase/blob/main/ROADMAP.md).
-
-Lighter backends are planned for future releases.
-
-### What programming languages are supported?
-
-Actionbase provides a REST API. Any language that supports HTTP works — see [Query API](/api-references/query/) and [Mutation API](/api-references/mutation/).
+Keep it for your domain data and transactions. Move an interaction table to Actionbase when it gets too big to handle. See [For RDB Users](/for-rdb-users/).
 
 ## Contributing
 
-### How can I contribute?
+### How can I help?
 
-[Contributing](https://github.com/kakao/actionbase/blob/main/CONTRIBUTING.md).
+See [Contributing](https://github.com/kakao/actionbase/blob/main/CONTRIBUTING.md).

@@ -23,7 +23,7 @@ private const val BASIN = "actionbase-log"
 
 private val server: String get() = System.getProperty("s2")
 
-@EnabledIfSystemProperty(named = "s2", matches = ".+", disabledReason = "-Ds2=http://host:port 가 없어 s2 lite 컨테이너 테스트를 건너뜀")
+@EnabledIfSystemProperty(named = "s2", matches = ".+", disabledReason = "needs a running s2 lite, set -Ds2=http://host:port")
 class S2LogTest {
     data class Step(
         val op: Op,
@@ -35,13 +35,13 @@ class S2LogTest {
     @ObjectSourceParameterizedTest
     @ObjectSource(
         """
-        - name: 같은 edge의 기록은 한 스트림에 보낸 순서대로 남는다
+        - name: records of one edge keep their order in one stream
           given: [{op: insert, target: phone}, {op: insert, target: book}]
           when: [{op: delete, target: phone}, {op: insert, target: cup}, {op: insert, target: phone}]
           then: {"alice:phone": [insert, delete, insert], "alice:book": [insert], "alice:cup": [insert]}
         """,
     )
-    fun `S2 로그`(
+    fun `S2 log`(
         given: List<Step>,
         `when`: List<Step>,
         then: Map<String, List<Op>>,
@@ -59,15 +59,15 @@ class S2LogTest {
     @ObjectSourceParameterizedTest
     @ObjectSource(
         """
-        - name: 요청 하나의 한도를 넘는 기록은 나눠서 순서대로 남긴다
+        - name: records over the limit of one request are split in order
           given: {records: 1500, memo: 10}
           then: 1500
-        - name: 1 MiB를 넘는 기록은 나눠서 순서대로 남긴다
+        - name: records over 1 MiB are split in order
           given: {records: 30, memo: 100000}
           then: 30
         """,
     )
-    fun `S2 로그의 큰 요청`(
+    fun `S2 log splits large requests`(
         given: Map<String, Int>,
         then: Int,
     ) {
@@ -90,6 +90,7 @@ class S2LogTest {
         Record(
             id = "$version",
             time = version,
+            tenant = "actionbase",
             database = "shop",
             collection = "likes",
             kind = "edge",

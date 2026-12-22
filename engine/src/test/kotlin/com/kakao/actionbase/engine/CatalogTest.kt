@@ -20,30 +20,30 @@ class CatalogTest {
     @ObjectSourceParameterizedTest
     @ObjectSource(
         """
-- name: 다른 서버에서 만든 queue도 새로고침 뒤에 쓸 수 있다
+- name: a queue made on another server works after a refresh
   given: {metadataReadable: true}
   when: [events, mails]
   then: {events: created, mails: created}
 
-- name: 메타데이터를 읽지 못해도 알고 있던 queue는 계속 쓴다
+- name: a known queue keeps working while metadata cannot be read
   given: {metadataReadable: false}
   when: [events, mails]
   then: {events: created, mails: null}
 """,
     )
-    fun `서버는 메모리의 정의 사본으로 일한다`(
+    fun `a server works from its copy of the definitions`(
         given: Case,
         `when`: List<String>,
         then: Map<String, Status?>,
     ) {
         val storage = MemoryStorage()
         val control = Engine(storage)
-        control.create(Database("shop"), Queue("shop", "events"))
+        control.create(Database("shop"), Queue("shop", "events", storage = "actionbase.data"))
 
         val unstable = UnstableStorage(storage)
         val data = Engine(unstable, refreshEvery = Duration.ofMillis(20))
         unstable.readable = given.metadataReadable
-        control.create(Queue("shop", "mails"))
+        control.create(Queue("shop", "mails", storage = "actionbase.data"))
         Thread.sleep(300)
 
         assertEquals(then, `when`.associateWith { data.send(it) })

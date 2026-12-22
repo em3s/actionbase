@@ -11,7 +11,7 @@ import java.util.TreeMap
 class StoredRowsTest {
     @ObjectSourceParameterizedTest
     @ObjectSource(file = "stored-rows.yaml")
-    fun `v3가 HBase에 남긴 행과 바이트까지 같다`(
+    fun `rows are byte for byte what v3 left in HBase`(
         given: Collection,
         `when`: List<Operation>,
         then: Map<String, String>,

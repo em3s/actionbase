@@ -3,56 +3,35 @@ title: For RDB Users
 description: Understanding Actionbase from a relational database perspective
 ---
 
-For users familiar with relational databases who want to understand how Actionbase fits alongside an RDB.
+Actionbase works next to your relational database (RDB). It does not replace it.
 
-## Why Consider Actionbase?
+## Why
 
-As services grow, tables storing user interactions—likes, recent views, follows, related items—often hit scaling walls:
+As a service grows, a few tables grow faster than the rest: likes, recent views, follows. Then come shard keys, queries across shards, and caches that drift. Actionbase takes over those tables. It keeps counts and indexes with each write, on storage that can scale out.
 
-- Shard key management and hot entities
-- Cross-shard queries
-- Cache consistency
+## When it fits
 
-Actionbase handles these by modeling interactions as **who** did **what** to which **target**, with write-time materialization on horizontally scalable storage.
+- Interaction tables make up most of your data
+- Queries on them list or count relations
+- Sharding them has become painful
 
-## From Tables to Interactions
+Keep domain data and transactions in the RDB. Move only the tables that hurt.
 
-In an RDB, interaction data often lives in tables like:
+## In familiar words
 
-- `user_follows` (user–user)
-- `user_likes` (user–item)
-- `user_views` (user–item)
-- `product_related` (item–item)
+| RDB                      | Actionbase                                      |
+| ------------------------ | ----------------------------------------------- |
+| Table                    | Collection                                      |
+| Row                      | Edge or vertex                                  |
+| Two foreign keys         | `source` and `target`                           |
+| Other columns            | `properties`                                    |
+| `INSERT ... ON CONFLICT` | `insert`                                        |
+| `SELECT COUNT(*)`        | Count, kept up to date by writes                |
+| `ORDER BY ... LIMIT`     | Scan of an index                                |
+| `WHERE`                  | `range` on an index, `filter` on the rest       |
+| Transaction              | None across edges. Each edge is safe on its own |
 
-In Actionbase, these become edges:
-
-- **Source**: who or what acts (e.g., user_id, product_id)
-- **Target**: what is acted on (e.g., product_id, user_id)
-- **Properties**: schema-defined (e.g., `created_at`)
-
-Read-optimized structures (indexes, counts) are pre-computed at write time.
-
-## When Actionbase Fits
-
-- Interaction tables dominate volume
-- Queries focus on listing or counting relationships
-- Sharding these tables gets painful
-
-## Using Actionbase with an RDB
-
-Actionbase complements an RDB, not replaces it.
-
-A common pattern:
-
-1. Transactional and domain data stays in RDB
-2. Large-scale interaction data moves to Actionbase
-3. Interaction queries served from Actionbase
-
-Start by migrating only the tables that present scaling challenges.
-
-## Example: Mapping a Table
-
-**RDB**
+## Map a table
 
 ```sql
 CREATE TABLE user_product_wish (
@@ -64,29 +43,32 @@ CREATE TABLE user_product_wish (
 );
 ```
 
-**Actionbase**
+becomes a collection with this schema:
 
-```mermaid
-graph LR
-    Alice((Alice)) -->|wishes| Phone((📱 Phone))
-    Alice -->|wishes| Laptop((💻 Laptop))
-    Bob((Bob)) -->|wishes| Phone
+```json
+{
+  "type": "edge",
+  "source": { "type": "string", "description": "user_id" },
+  "target": { "type": "string", "description": "product_id" },
+  "properties": [
+    { "name": "created_at", "type": "long" },
+    { "name": "visibility", "type": "string" }
+  ],
+  "indexes": [
+    { "name": "recent", "fields": [{ "name": "created_at", "order": "desc" }] },
+    {
+      "name": "by_visibility",
+      "fields": [{ "name": "visibility" }, { "name": "created_at", "order": "desc" }]
+    }
+  ]
+}
 ```
 
-- **Source**: user_id (STRING)
-- **Target**: product_id (STRING)
-- **Properties**: `created_at` (LONG), `visibility` (STRING)
+The `id` column is gone, because the source and the target identify an edge. If one user can have the same product many times, use a [multi edge](/api-references/metadata/#multi-edge), which has an `id`.
 
-The `id` column is not needed—unique-edges are identified by source and target.
+The indexes work from both sides: the wishes of a user, and the users who wish for a product.
 
-> **Note:** For multi-edge cases (e.g., multiple gifts from the same user to the same recipient), each edge requires a unique `id` — see [FAQ](/faq/#what-is-the-difference-between-unique-edge-and-multi-edge).
+## Next steps
 
-Indexes for efficient queries:
-
-- `created_at DESC` — recent wishes
-- `visibility, created_at DESC` — filtered by visibility
-
-## Next Steps
-
-- [Schema](/design/schema/) — Define your edge schema
-- [Quick Start](/quick-start/) — Try Actionbase in minutes
+- [Schema](/design/schema/): define your edges
+- [Quick Start](/quick-start/): try it in minutes

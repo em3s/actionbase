@@ -1,4 +1,4 @@
-- name: 늦게 도착한 unlike는 무시한다
+- name: an unlike that arrives late is ignored
   given:
     - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 300, source: alice, target: phone}}]}}
   when: {post: collections/likes/edges, body: {operations: [{op: delete, edge: {version: 200, source: alice, target: phone}}]}}
@@ -7,7 +7,7 @@
     collections/likes/edges?source=alice&target=phone: {edges: [{version: 300}]}
     collections/likes/edges/count?source=alice: {counts: [{node: alice, count: 1}]}
 
-- name: 같은 like를 두 번 보내도 한 번만 센다
+- name: the same like sent twice counts once
   given:
     - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone}}]}}
   when: {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone}}]}}
@@ -15,7 +15,7 @@
     reply: {results: [{status: idle}]}
     collections/likes/edges/count?target=phone: {counts: [{node: phone, count: 1}]}
 
-- name: update는 준 속성만 바꾼다
+- name: an update changes only the properties it is given
   given:
     - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone, properties: {price: 10, memo: gift}}}]}}
   when: {post: collections/likes/edges, body: {operations: [{op: update, edge: {version: 200, source: alice, target: phone, properties: {price: 12}}}]}}
@@ -24,7 +24,7 @@
     collections/likes/edges?source=alice&target=phone: {edges: [{version: 200, properties: {price: 12, memo: gift}}]}
     collections/likes/indexes/cheap/edges?source=alice: {edges: [{target: phone, properties: {price: 12, memo: gift}}]}
 
-- name: unlike하면 조회, 색인, 개수에서 함께 사라진다
+- name: an unlike removes the edge from gets, indexes and counts
   given:
     - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone}}, {op: insert, edge: {version: 100, source: alice, target: book}}]}}
   when: {post: collections/likes/edges, body: {operations: [{op: delete, edge: {version: 200, source: alice, target: phone}}]}}
@@ -35,7 +35,7 @@
     collections/likes/edges/count?source=alice: {counts: [{count: 1}]}
     collections/likes/edges/count?target=phone: {counts: [{count: 0}]}
 
-- name: 지운 뒤 더 큰 version으로 다시 like할 수 있다
+- name: a higher version can like again after an unlike
   given:
     - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone, properties: {memo: old}}}]}}
     - {post: collections/likes/edges, body: {operations: [{op: delete, edge: {version: 200, source: alice, target: phone}}]}}
@@ -45,7 +45,7 @@
     collections/likes/edges?source=alice&target=phone: {edges: [{version: 300, properties: {price: null, memo: null}}]}
     collections/likes/edges/count?source=alice: {counts: [{count: 1}]}
 
-- name: 한 요청에 담긴 같은 edge는 적힌 순서대로 반영한다
+- name: operations on one edge in one request apply in order
   given: []
   when:
     post: collections/likes/edges

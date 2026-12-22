@@ -1,0 +1,171 @@
+---
+title: WAL and CDC
+description: The logs of writes and changes, and how to replay them
+sidebar:
+  order: 4
+---
+
+A server can keep two logs. Both are off by default, and you can turn on either one.
+
+|          | WAL                                   | CDC                                             |
+| -------- | ------------------------------------- | ----------------------------------------------- |
+| Says     | What was asked                        | What changed                                    |
+| Written  | Before the write is applied           | After the write is stored                       |
+| Covers   | Every operation that passes the check | The same, except for immutable edges and queues |
+| Good for | Replay, recovery, `async` writes      | Search, analytics, caches                       |
+
+If the WAL cannot be written, the request fails and nothing is stored. If the CDC cannot be written, the item is an `error` although its change is stored.
+
+## Records
+
+Each operation is one JSON record. This is a WAL record:
+
+```json
+{
+  "id": "01KD2VJ8Q0ZR4T6Y8N3M5P7X9F",
+  "time": 1766400000000,
+  "tenant": "actionbase",
+  "database": "shop",
+  "collection": "likes",
+  "kind": "edge",
+  "operation": {
+    "op": "insert",
+    "edge": {
+      "version": 100,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "created_at": 100, "price": 10 }
+    }
+  },
+  "mode": "sync",
+  "actor": "app",
+  "requestId": "r-1"
+}
+```
+
+| Field                    | Meaning                                                                  |
+| ------------------------ | ------------------------------------------------------------------------ |
+| `id`                     | A ULID for this record                                                   |
+| `time`                   | When the server took the request, in milliseconds                        |
+| `tenant`                 | The tenant of the server                                                 |
+| `database`, `collection` | Where it goes. For a queue, `collection` is the name of the queue        |
+| `alias`                  | The alias that was used. Left out if there was none                      |
+| `kind`                   | `edge`, `multiEdge`, `immutableEdge` or `vertex`                         |
+| `operation`              | An item of `operations` in the [Mutation API](/api-references/mutation/) |
+| `mode`                   | `sync` or `async`                                                        |
+| `actor`, `requestId`     | From the `X-Actor-ID` and `X-Request-ID` headers                         |
+
+A CDC record has the same fields and three more. An update of the price ends like this:
+
+```json
+{
+  "status": "updated",
+  "before": {
+    "version": 100,
+    "source": "alice",
+    "target": "phone",
+    "properties": { "created_at": 100, "price": 10 }
+  },
+  "after": {
+    "version": 130,
+    "source": "alice",
+    "target": "phone",
+    "properties": { "created_at": 100, "price": 9 }
+  }
+}
+```
+
+| Field             | Meaning                                                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------ |
+| `status`          | The [result](/api-references/mutation/#results). `idle` writes are recorded too                        |
+| `before`, `after` | The edge or vertex as a query returns it. Left out if it did not exist before, or does not exist after |
+
+## Replay
+
+Send `operation` back to the collection. No conversion is needed.
+
+```
+POST /v4/databases/{database}/collections/{collection}/edges?mode=sync
+{"operations": [<operation>]}
+```
+
+For the kind `vertex`, use `/vertices`. For a queue, put its name in `{collection}`.
+
+- **`edge`, `multiEdge`, `vertex`**: any order works, and so does sending twice. The version decides. In another order a count row of 0 may be left or missing, but every query returns the same.
+- **`immutableEdge` and queues**: keep the order of each `source`, because a delete must come after its insert. A range delete or a commit is in the WAL as one `delete` per row. A message keeps its partition and `id`, so a replay does not add messages.
+
+To rebuild a storage, create the same definitions first and replay the WAL. The CDC works too, but it has no immutable edges.
+
+### Apply async writes
+
+An `async` write is only queued. Actionbase has no consumer for it, so run your own: read the queue, pick the records with `"mode": "async"`, and send them back with `?mode=sync`. They are recorded in the WAL as `sync`, so the consumer does not pick them twice.
+
+The queue is the WAL by default. To keep it apart, set `actionbase.async`. Then `async` writes go only there, and the WAL gets them when your consumer sends them back.
+
+|                    | `async` writes go to | The WAL holds                                 |
+| ------------------ | -------------------- | --------------------------------------------- |
+| Shared (default)   | The WAL              | `async` records, and `sync` ones once applied |
+| `actionbase.async` | The async queue      | `sync` records only                           |
+
+## Configure
+
+`actionbase.wal`, `actionbase.cdc` and `actionbase.async` each take a `type` and `options`. They can go to different places, whatever the storage is. Kafka and S2 are in every image, HBase only in the HBase image.
+
+In Kafka and S2, records of the same key keep their order. The key is the edge or vertex, and for immutable edges the `source`.
+
+### Kafka
+
+`topic` is the topic. Everything else is a Kafka producer setting, as it is.
+
+```yaml
+actionbase:
+  wal:
+    type: kafka
+    options:
+      topic: actionbase-wal
+      bootstrap.servers: kafka1.example.com:9092
+  cdc:
+    type: kafka
+    options:
+      topic: actionbase-cdc
+      bootstrap.servers: kafka1.example.com:9092
+      delivery.timeout.ms: 30000
+      request.timeout.ms: 10000
+  async:
+    type: kafka
+    options:
+      topic: actionbase-async
+      bootstrap.servers: kafka1.example.com:9092
+```
+
+Set `delivery.timeout.ms` for the CDC to about 30 seconds. A write waits for the CDC while it holds its lock, and a lock is cleared after 60 seconds. Kafka's default of 120 seconds is longer than that, so another write could get in.
+
+### HBase
+
+The records go to `table`. The other options are the same as for the [storage](/operations/hbase/#connect).
+
+```yaml
+actionbase:
+  wal:
+    type: hbase
+    options:
+      table: actionbase.wal
+      hbase.zookeeper.quorum: zk1.example.com,zk2.example.com
+```
+
+### S2
+
+[S2](https://s2.dev) stores streams on object storage. Use the S2 service or your own `s2 lite`. All four options are required.
+
+```yaml
+actionbase:
+  wal:
+    type: s2
+    options:
+      url: https://my-basin.b.s2.dev
+      basin: my-basin
+      streams: wal-0,wal-1,wal-2
+      token: ${S2_TOKEN}
+```
+
+Records are spread over the `streams`, and one key always goes to the same stream. If you change the list, keys move to other streams.

@@ -8,6 +8,8 @@ sidebar:
 
 This story demonstrates the **Asynchronous Processing** pattern: how Actionbase handled high-frequency writes for KakaoTalk Gift's recent views.
 
+> **Now in v4:** the parameter is `mode=async` instead of `queue=true`. See [Mode and lock](/api-references/mutation/#mode-and-lock).
+
 ## The Challenge
 
 Recent views are different from other interactions. Every time a user browses a product, a view event is generated. The write volume is significantly higher than likes or wishes.

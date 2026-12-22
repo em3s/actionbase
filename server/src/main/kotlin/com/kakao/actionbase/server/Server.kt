@@ -16,15 +16,16 @@ enum class Role { ALL, DATA, CONTROL }
 
 @ConfigurationProperties("actionbase")
 data class Settings(
+    val tenant: String = "actionbase",
     val role: Role = Role.ALL,
     val storage: Storage,
     val wal: Log = Log(),
     val cdc: Log = Log(),
+    val async: Log? = null,
     val refreshEvery: Duration = Duration.ofMinutes(1),
 ) {
     data class Storage(
         val type: String,
-        val systemTable: String = "actionbase.system",
         val options: Map<String, String> = emptyMap(),
     )
 
@@ -43,11 +44,13 @@ class Server {
             require(storage.shared || settings.role == Role.ALL) {
                 "Storage '${settings.storage.type}' allows a single server, so actionbase.role must be all"
             }
+            val wal = openLog(settings.wal.type, settings.wal.options)
             Engine(
                 storage = storage,
-                wal = openLog(settings.wal.type, settings.wal.options),
+                wal = wal,
                 cdc = openLog(settings.cdc.type, settings.cdc.options),
-                systemTable = settings.storage.systemTable,
+                async = settings.async?.let { openLog(it.type, it.options) } ?: wal,
+                tenant = settings.tenant,
                 refreshEvery = settings.refreshEvery,
             )
         }

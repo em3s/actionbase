@@ -14,6 +14,7 @@ enum class Status { CREATED, UPDATED, DELETED, IDLE, QUEUED, ERROR }
 data class Record(
     val id: String,
     val time: Long,
+    val tenant: String,
     val database: String,
     val collection: String,
     val alias: String? = null,

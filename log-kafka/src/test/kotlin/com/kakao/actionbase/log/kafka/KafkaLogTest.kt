@@ -18,7 +18,7 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty
 import java.time.Duration
 import java.util.UUID
 
-@EnabledIfSystemProperty(named = "kafka", matches = ".+", disabledReason = "-Dkafka=host:port 가 없어 Kafka 컨테이너 테스트를 건너뜀")
+@EnabledIfSystemProperty(named = "kafka", matches = ".+", disabledReason = "needs a running Kafka, set -Dkafka=host:port")
 class KafkaLogTest {
     data class Step(
         val op: Op,
@@ -28,13 +28,13 @@ class KafkaLogTest {
     @ObjectSourceParameterizedTest
     @ObjectSource(
         """
-        - name: 같은 edge의 기록은 보낸 순서대로 남는다
+        - name: records of one edge keep their order
           given: [{op: insert, target: phone}, {op: insert, target: book}]
           when: [{op: delete, target: phone}, {op: insert, target: cup}, {op: insert, target: phone}]
           then: {"alice:phone": [insert, delete, insert], "alice:book": [insert], "alice:cup": [insert]}
         """,
     )
-    fun `Kafka 로그`(
+    fun `Kafka log`(
         given: List<Step>,
         `when`: List<Step>,
         then: Map<String, List<Op>>,
@@ -61,6 +61,7 @@ class KafkaLogTest {
         Record(
             id = "$version",
             time = version,
+            tenant = "actionbase",
             database = "shop",
             collection = "likes",
             kind = "edge",

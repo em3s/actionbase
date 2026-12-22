@@ -7,11 +7,12 @@ import com.kakao.actionbase.codec.Key
 import com.kakao.actionbase.codec.Schema
 import com.kakao.actionbase.codec.State
 import com.kakao.actionbase.codec.Vertex
-import com.kakao.actionbase.codec.conditions
 import com.kakao.actionbase.codec.cursor
+import com.kakao.actionbase.codec.filters
 import com.kakao.actionbase.codec.key
 import com.kakao.actionbase.codec.node
 import com.kakao.actionbase.codec.range
+import com.kakao.actionbase.codec.ranges
 import com.kakao.actionbase.engine.Catalog
 import com.kakao.actionbase.engine.Collection
 import com.kakao.actionbase.engine.NotFound
@@ -73,7 +74,7 @@ class Queries(
         collection(database, name)
             .flatMap { collection ->
                 require(collection.schema is Schema.Vertex) { "'$name' does not store vertices" }
-                val conditions = collection.schema.conditions(filter)
+                val conditions = collection.schema.filters(filter)
                 activeStates(collection, ids.map { collection.schema.key(id = it) })
                     .map { states -> states.map { (key, state) -> collection.layout.vertex(key, state) } }
                     .map { vertices -> Vertices(vertices.filter { it.properties.matches(conditions) }) }
@@ -120,8 +121,8 @@ class Queries(
                 val layout = collection.layout
                 val found = schema.indexes.find { it.name == index } ?: throw NotFound("Index '$index' does not exist")
                 val start = schema.node(node, direction)
-                val keys = layout.range(found, start, direction, schema.conditions(range), cursor?.let(::decodeCursor))
-                val conditions = schema.conditions(filter)
+                val keys = layout.range(found, start, direction, schema.ranges(range), cursor?.let(::decodeCursor))
+                val conditions = schema.filters(filter)
                 storage
                     .table(collection.storage)
                     .scan(keys.start, keys.stop, limit + 1)
@@ -142,7 +143,7 @@ class Queries(
         keys: List<Key>,
         filter: String?,
     ): Mono<Edges> {
-        val conditions = collection.schema.conditions(filter)
+        val conditions = collection.schema.filters(filter)
         return activeStates(collection, keys)
             .map { states -> states.map { (key, state) -> collection.layout.edge(key, state) } }
             .map { edges -> Edges(edges.filter { it.matches(conditions) }) }
