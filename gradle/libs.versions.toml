@@ -26,3 +26,7 @@ jackson2-yaml = "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.21.1
 jackson2-kotlin = "com.fasterxml.jackson.module:jackson-module-kotlin:2.21.1"
 junit5 = "org.junit.jupiter:junit-jupiter:5.14.3"
 junit5-launcher = "org.junit.platform:junit-platform-launcher:1.14.3"
+slatedb = "io.slatedb:slatedb-uniffi:0.18.1"
+jna = "net.java.dev.jna:jna:5.18.1"
+lettuce = { module = "io.lettuce:lettuce-core" }
+testcontainers = { module = "org.testcontainers:testcontainers" }
