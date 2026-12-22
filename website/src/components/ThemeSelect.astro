@@ -1,0 +1,46 @@
+---
+import { Moon, Sun } from '@lucide/astro';
+---
+
+<button type="button" class="theme-toggle" aria-label="Toggle color theme" data-theme-toggle>
+  <Moon class="theme-icon-moon" size={16} aria-hidden="true" />
+  <Sun class="theme-icon-sun" size={16} aria-hidden="true" />
+</button>
+
+<style>
+  .theme-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 999px;
+    border: 1px solid var(--sl-color-hairline-light);
+    background: transparent;
+    color: var(--sl-color-gray-2);
+    cursor: pointer;
+  }
+  .theme-toggle:hover {
+    border-color: var(--sl-color-gray-4);
+  }
+  :global(:root[data-theme='dark']) .theme-toggle :global(.theme-icon-moon),
+  :global(:root[data-theme='light']) .theme-toggle :global(.theme-icon-sun) {
+    display: none;
+  }
+</style>
+
+<script>
+  const root = document.documentElement;
+  document.querySelectorAll('[data-theme-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+      root.dataset.theme = next;
+      try {
+        localStorage.setItem('starlight-theme', next);
+      } catch {
+        /* ignore */
+      }
+      window.dispatchEvent(new Event('theme-change'));
+    });
+  });
+</script>
