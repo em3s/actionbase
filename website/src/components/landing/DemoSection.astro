@@ -1,0 +1,154 @@
+---
+import { RotateCcw } from '@lucide/astro';
+
+const edge = (source: string, target: string, version: number) =>
+  `{"version": ${version}, "source": "${source}", "target": "${target}", "properties": {"created_at": ${version}}}`;
+
+const reads = [
+  {
+    name: 'Get',
+    question: 'Does alice like the phone?',
+    path: 'edges?source=alice&target=phone',
+    reply: `{"edges": [\n  ${edge('alice', 'phone', 100)}\n], "nextCursor": null}`,
+    edges: 'alice-phone',
+  },
+  {
+    name: 'Scan',
+    question: 'What did bob like, newest first?',
+    path: 'indexes/recent/edges?source=bob',
+    reply: `{"edges": [\n  ${edge('bob', 'laptop', 120)},\n  ${edge('bob', 'phone', 110)}\n], "nextCursor": null}`,
+    edges: 'bob-laptop bob-phone',
+  },
+  {
+    name: 'Count',
+    question: 'How many people like the phone?',
+    path: 'edges/count?target=phone',
+    reply: '{"counts": [{"node": "phone", "count": 2}]}',
+    edges: 'alice-phone bob-phone',
+  },
+];
+---
+
+<section class="demo" data-demo>
+  <div class="demo-head">
+    <h2>Three reads</h2>
+    <button type="button" class="demo-reset" data-reset>
+      <RotateCcw size={15} aria-hidden="true" />
+      <span>Reset</span>
+    </button>
+  </div>
+  <div class="demo-panels">
+    <figure class="console term-fill">
+      <div class="term">
+        <div class="term-bar">
+          <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+          <span class="term-title">/v4/databases/demo/collections/likes</span>
+        </div>
+        <div class="term-body" data-log role="log" aria-live="polite">
+          <div class="line"><span class="l l-sys">alice likes phone</span></div>
+          <div class="line"><span class="l l-sys">bob likes phone, laptop</span></div>
+          <div class="line"><span class="l l-dim">Pick a question.</span></div>
+        </div>
+      </div>
+    </figure>
+
+    <figure class="graph panel">
+      <svg class="graph-svg" viewBox="0 0 340 250" role="img" aria-label="alice likes phone, bob likes phone and laptop" data-graph>
+        <g class="gedge" data-edge="alice-phone" data-src="alice" data-dst="phone">
+          <line x1="118" y1="72" x2="222" y2="66" />
+          <text class="gedge-label" x="168" y="61">likes</text>
+        </g>
+        <g class="gedge" data-edge="bob-phone" data-src="bob" data-dst="phone">
+          <line x1="118" y1="176" x2="222" y2="72" />
+          <text class="gedge-label" x="150" y="120">likes</text>
+        </g>
+        <g class="gedge" data-edge="bob-laptop" data-src="bob" data-dst="laptop">
+          <line x1="118" y1="180" x2="222" y2="184" />
+          <text class="gedge-label" x="168" y="176">likes</text>
+        </g>
+        <g class="gnode gnode-user" data-node="alice">
+          <rect x="24" y="52" width="94" height="40" rx="9" />
+          <text class="gn-name" x="71" y="70">alice</text>
+          <text class="gn-type" x="71" y="83">user</text>
+        </g>
+        <g class="gnode gnode-user" data-node="bob">
+          <rect x="24" y="156" width="94" height="40" rx="9" />
+          <text class="gn-name" x="71" y="174">bob</text>
+          <text class="gn-type" x="71" y="187">user</text>
+        </g>
+        <g class="gnode gnode-item" data-node="phone">
+          <rect x="222" y="46" width="94" height="40" rx="9" />
+          <text class="gn-name" x="269" y="64">phone</text>
+          <text class="gn-type" x="269" y="77">item</text>
+        </g>
+        <g class="gnode gnode-item" data-node="laptop">
+          <rect x="222" y="164" width="94" height="40" rx="9" />
+          <text class="gn-name" x="269" y="182">laptop</text>
+          <text class="gn-type" x="269" y="195">item</text>
+        </g>
+      </svg>
+      <figcaption class="fig-cap">Edges read by the request</figcaption>
+    </figure>
+  </div>
+
+  <div class="demo-controls">
+    <div class="presets">
+      {
+        reads.map((read) => (
+          <button
+            type="button"
+            class="preset"
+            data-path={read.path}
+            data-reply={read.reply}
+            data-edges={read.edges}
+          >
+            <span class="preset-cmd">{read.name}</span>
+            <span class="preset-desc">{read.question}</span>
+          </button>
+        ))
+      }
+    </div>
+  </div>
+</section>
+
+<script>
+  const demo = document.querySelector('[data-demo]')!;
+  const log = demo.querySelector<HTMLElement>('[data-log]')!;
+  const opening = log.innerHTML;
+  const buttons = [...demo.querySelectorAll<HTMLElement>('[data-path]')];
+  const edges = [...demo.querySelectorAll<HTMLElement>('[data-edge]')];
+  const nodes = [...demo.querySelectorAll<HTMLElement>('[data-node]')];
+
+  const print = (kind: string, text: string) => {
+    const line = document.createElement('div');
+    line.className = `line l l-${kind}`;
+    line.textContent = text;
+    log.append(line);
+    log.scrollTop = log.scrollHeight;
+  };
+
+  const show = (ids: string[]) => {
+    const ends = ids.flatMap((id) => id.split('-'));
+    const mark = (el: HTMLElement, on: boolean) => {
+      el.classList.toggle('on', on);
+      el.classList.toggle('dim', ids.length > 0 && !on);
+    };
+    edges.forEach((el) => mark(el, ids.includes(el.dataset.edge!)));
+    nodes.forEach((el) => mark(el, ends.includes(el.dataset.node!)));
+  };
+
+  buttons.forEach((button) =>
+    button.addEventListener('click', () => {
+      buttons.forEach((b) => b.classList.toggle('active', b === button));
+      print('cmd', `GET …/${button.dataset.path}`);
+      print('dim', button.dataset.reply!);
+      show(button.dataset.edges!.split(' '));
+    })
+  );
+
+  demo.querySelector('[data-reset]')!.addEventListener('click', () => {
+    buttons.forEach((b) => b.classList.remove('active'));
+    log.innerHTML = opening;
+    show([]);
+  });
+</script>

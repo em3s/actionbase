@@ -1,0 +1,36 @@
+<div class="arch-panel">
+  <svg
+    class="arch-svg"
+    viewBox="0 0 620 448"
+    role="img"
+    aria-label="A client calls Actionbase over HTTP. A write goes to the WAL if there is one, then to storage, then to the CDC if there is one. A read goes to storage directly."
+  >
+    <path
+      class="arch-line"
+      d="M310 52 V80 M310 124 V152 M155 152 H465 M155 152 V180 M465 152 V196 M465 228 V286 M155 226 V286 M155 334 V390"
+    />
+    <text class="arch-lbl arch-lbl-rest" x="328" y="69">HTTP</text>
+    <text class="arch-lbl" x="155" y="145">WRITE PATH</text>
+    <text class="arch-lbl" x="465" y="145">READ PATH</text>
+    <text class="arch-req" x="465" y="207">GET, COUNT, SCAN</text>
+    <text class="arch-sub" x="465" y="220">direct read</text>
+    <rect class="arch-box" x="255" y="12" width="110" height="40" rx="6" />
+    <text class="arch-t" x="310" y="37">Client</text>
+
+    <rect class="arch-box arch-box-accent" x="240" y="80" width="140" height="44" rx="6" />
+    <text class="arch-t arch-t-accent" x="310" y="107">Actionbase</text>
+
+    <rect class="arch-box" x="88" y="180" width="134" height="46" rx="6" />
+    <text class="arch-t" x="155" y="201">WAL (optional)</text>
+    <text class="arch-sub" x="155" y="216">Kafka, HBase or S2</text>
+
+    <rect class="arch-box" x="85" y="286" width="450" height="48" rx="6" />
+    <text class="arch-t" x="310" y="307">One storage</text>
+    <text class="arch-sub" x="310" y="322">definitions and data: HBase, SlateDB or Redis</text>
+
+    <rect class="arch-box" x="88" y="390" width="134" height="44" rx="6" />
+    <text class="arch-t" x="155" y="411">CDC (optional)</text>
+    <text class="arch-sub" x="155" y="426">Kafka, HBase or S2</text>
+  </svg>
+  <div class="fig-cap">Write and read paths</div>
+</div>
