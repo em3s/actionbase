@@ -44,6 +44,7 @@ data class Result(
 )
 
 class Mutations(
+    private val tenant: String,
     private val catalog: Catalog,
     private val storage: Storage,
     private val queries: Queries,
@@ -63,7 +64,7 @@ class Mutations(
         Mono
             .fromCallable {
                 val collection = catalog.collection(database, name)
-                val ctx = Context(collection, storage.table(collection.storage), name, origin, mode ?: collection.mode, lock)
+                val ctx = Context(tenant, collection, storage.table(collection.storage), name, origin, mode ?: collection.mode, lock)
                 require(ctx.mode == Mode.SYNC || async.enabled) { "Async mode needs a WAL or an async queue, and this server has none" }
                 ctx to operations.map { ctx.toChange(it) }
             }.flatMap { (ctx, changes) ->
@@ -164,6 +165,7 @@ private class Outcome(
 }
 
 private class Context(
+    val tenant: String,
     val collection: Collection,
     val table: Table,
     val name: String,
@@ -182,6 +184,7 @@ private class Context(
             Record(
                 id = ulid(),
                 time = System.currentTimeMillis(),
+                tenant = tenant,
                 database = collection.database,
                 collection = collection.collection,
                 alias = name.takeIf { it != collection.collection },

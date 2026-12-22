@@ -16,6 +16,7 @@ enum class Role { ALL, DATA, CONTROL }
 
 @ConfigurationProperties("actionbase")
 data class Settings(
+    val tenant: String = "actionbase",
     val role: Role = Role.ALL,
     val storage: Storage,
     val wal: Log = Log(),
@@ -25,7 +26,6 @@ data class Settings(
 ) {
     data class Storage(
         val type: String,
-        val systemTable: String = "actionbase.system",
         val options: Map<String, String> = emptyMap(),
     )
 
@@ -50,7 +50,7 @@ class Server {
                 wal = wal,
                 cdc = openLog(settings.cdc.type, settings.cdc.options),
                 async = settings.async?.let { openLog(it.type, it.options) } ?: wal,
-                systemTable = settings.storage.systemTable,
+                tenant = settings.tenant,
                 refreshEvery = settings.refreshEvery,
             )
         }

@@ -24,6 +24,7 @@ Each operation is one JSON record. This is a WAL record:
 {
   "id": "01KD2VJ8Q0ZR4T6Y8N3M5P7X9F",
   "time": 1766400000000,
+  "tenant": "actionbase",
   "database": "shop",
   "collection": "likes",
   "kind": "edge",
@@ -46,6 +47,7 @@ Each operation is one JSON record. This is a WAL record:
 | ------------------------ | ------------------------------------------------------------------------ |
 | `id`                     | A ULID for this record                                                   |
 | `time`                   | When the server took the request, in milliseconds                        |
+| `tenant`                 | The tenant of the server                                                 |
 | `database`, `collection` | Where it goes. For a queue, `collection` is the name of the queue        |
 | `alias`                  | The alias that was used. Left out if there was none                      |
 | `kind`                   | `edge`, `multiEdge`, `immutableEdge` or `vertex`                         |

@@ -98,7 +98,7 @@ class ReplayTest {
 
     private fun rows(storage: MemoryStorage): List<Pair<List<Byte>, List<Byte>>> =
         storage
-            .table("actionbase.data")
+            .table(STORAGE)
             .scan(byteArrayOf(), ByteArray(8) { -1 }, Int.MAX_VALUE)
             .block()!!
             .map { it.key.toList() to it.value.toList() }
@@ -111,18 +111,19 @@ class ReplayTest {
         cdc: Log = MemoryLog(),
     ): Engine =
         Engine(storage, wal, cdc).also { engine ->
-            listOf(Database("shop"), likes, purchases, users, views, Queue("shop", "events", PARTITIONS))
+            listOf(Database("shop"), likes, purchases, users, views, Queue("shop", "events", PARTITIONS, STORAGE))
                 .forEach { engine.definitions.create(it, "alice").block() }
         }
 
     private companion object {
         const val PARTITIONS = 3
+        const val STORAGE = "actionbase.data"
         val name = Field(Type.STRING)
         val price = listOf(Property("price", Type.LONG), Property("memo", Type.STRING), Property("meta", Type.OBJECT))
         val byPrice = listOf(Index("price", listOf(IndexField("price"))))
-        val likes = Collection("shop", "likes", Schema.Edge(name, name, price, indexes = byPrice))
-        val purchases = Collection("shop", "purchases", Schema.MultiEdge(Field(Type.LONG), name, name, price, indexes = byPrice))
-        val users = Collection("shop", "users", Schema.Vertex(name, price))
-        val views = Collection("shop", "views", Schema.ImmutableEdge(name, name, price, indexes = byPrice))
+        val likes = Collection("shop", "likes", Schema.Edge(name, name, price, indexes = byPrice), STORAGE)
+        val purchases = Collection("shop", "purchases", Schema.MultiEdge(Field(Type.LONG), name, name, price, indexes = byPrice), STORAGE)
+        val users = Collection("shop", "users", Schema.Vertex(name, price), STORAGE)
+        val views = Collection("shop", "views", Schema.ImmutableEdge(name, name, price, indexes = byPrice), STORAGE)
     }
 }

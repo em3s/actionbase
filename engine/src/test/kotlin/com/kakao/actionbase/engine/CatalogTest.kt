@@ -38,12 +38,12 @@ class CatalogTest {
     ) {
         val storage = MemoryStorage()
         val control = Engine(storage)
-        control.create(Database("shop"), Queue("shop", "events"))
+        control.create(Database("shop"), Queue("shop", "events", storage = "actionbase.data"))
 
         val unstable = UnstableStorage(storage)
         val data = Engine(unstable, refreshEvery = Duration.ofMillis(20))
         unstable.readable = given.metadataReadable
-        control.create(Queue("shop", "mails"))
+        control.create(Queue("shop", "mails", storage = "actionbase.data"))
         Thread.sleep(300)
 
         assertEquals(then, `when`.associateWith { data.send(it) })
