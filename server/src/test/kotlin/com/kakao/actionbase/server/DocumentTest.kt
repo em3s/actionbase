@@ -43,7 +43,10 @@ class DocumentTest(
     }
 
     private fun run(request: String): Reply {
-        val command = request.replaceFirst("curl", "curl -qsw '\\n%{http_code}'").replace("localhost:8080", "localhost:$port")
+        val last = request.lastIndexOf("curl")
+        val setup = request.take(last)
+        val example = request.drop(last).replaceFirst("curl", "curl -qsw '\\n%{http_code}'")
+        val command = "{ true; $setup } > /dev/null 2>&1\n$example".replace("localhost:8080", "localhost:$port")
         val output = ProcessBuilder("bash", "-c", command).start().inputReader().readText()
         return Reply(output.substringAfterLast("\n"), output.substringBeforeLast("\n"))
     }
@@ -66,12 +69,13 @@ class DocumentTest(
 
         val pages =
             listOf(
-                "quick-start",
-                "api-references/index",
-                "api-references/metadata",
-                "api-references/mutation",
-                "api-references/query",
-                "api-references/queue",
-            ).map { File("../website/src/content/docs/$it.mdx").readText() }
+                "src/content/docs/quick-start.mdx",
+                "src/content/docs/api-references/index.mdx",
+                "src/content/docs/api-references/metadata.mdx",
+                "src/content/docs/api-references/mutation.mdx",
+                "src/content/docs/api-references/query.mdx",
+                "src/content/docs/api-references/queue.mdx",
+                "public/AGENTS.md",
+            ).map { File("../website/$it").readText() }
     }
 }

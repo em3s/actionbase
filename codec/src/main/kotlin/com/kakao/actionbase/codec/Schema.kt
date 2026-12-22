@@ -21,7 +21,7 @@ enum class Type {
             LONG -> value.toString().toLong()
             FLOAT -> value.toString().toFloat()
             DOUBLE -> value.toString().toDouble()
-            STRING -> value.toString()
+            STRING -> value.also { require(it !is Map<*, *> && it !is Iterable<*>) { "expected a string" } }.toString()
             OBJECT -> requireNotNull(value as? Json) { "expected a JSON value" }
         }
 }
