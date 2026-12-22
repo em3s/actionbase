@@ -1,0 +1,74 @@
+# pattern | category | reason
+# removed, internal: not compiled (a file) or skipped with the reason (a method).
+# carried: runs, but only touches v3 classes copied as they were, so it says nothing about v4.
+# difference, limit, bug: runs and fails; the reason says why.
+com/kakao/actionbase/v2/core/code/AbstractEdgeEncoderTest.java | removed | Pool of reusable encode buffers
+com/kakao/actionbase/v2/core/edge/CryptoUtilsTest.java | removed | Encrypted cursors, a v4 cursor is plain Base64
+com/kakao/actionbase/core/codec/ByteArrayBufferPoolTest.kt | removed | Pool of reusable encode buffers
+com/kakao/actionbase/core/edge/mapper/EdgeCacheRecordMapperTest.kt | removed | Cache rows
+com/kakao/actionbase/core/edge/mutation/EdgeMutationStrategyTest.kt | internal | v3-only class; the same rules run through EdgeMutationBuilderTest
+com/kakao/actionbase/core/java/codec/CryptoUtilsTest.java | removed | Encrypted cursors, a v4 cursor is plain Base64
+com/kakao/actionbase/core/java/codec/benchmark/** | internal | Has no test method
+com/kakao/actionbase/core/java/dataframe/** | removed | DataFrame, v4 answers with plain JSON
+com/kakao/actionbase/core/java/pipeline/** | removed | Readers of the v3 WAL and CDC records
+com/kakao/actionbase/core/java/query/** | removed | Multi-step query, seek and agg
+com/kakao/actionbase/core/java/edge/EdgeIndexTest.java | internal | v3-only class; index rows are checked by V2CdcBulkEncoderTest
+com.kakao.actionbase.core.edge.mutation.EdgeMutationBuilderTest$CacheRecords#* | removed | Cache rows
+com.kakao.actionbase.core.edge.mutation.EdgeMutationBuilderTest$CacheDimensionFilter#* | removed | Cache rows
+com.kakao.actionbase.core.edge.mutation.EdgeMutationBuilderTest$MultiEdgeCacheRecords#* | removed | Cache rows
+com.kakao.actionbase.core.edge.mutation.EdgeMutationBuilderTest$EdgeStrategy#CREATED with COUNT group produces groupRecords with value 1 | removed | Group rows
+com.kakao.actionbase.core.edge.mutation.EdgeMutationBuilderTest$EdgeStrategy#DELETED with COUNT group produces groupRecords with value -1 | removed | Group rows
+com.kakao.actionbase.core.edge.mutation.EdgeMutationBuilderTest$EdgeStrategy#UPDATED with COUNT group produces decrement and increment groupRecords | removed | Group rows
+com.kakao.actionbase.core.edge.mutation.EdgeMutationBuilderTest$EdgeStrategy#CREATED with SUM group produces groupRecords with weight times field value | removed | Group rows
+com.kakao.actionbase.core.edge.mutation.EdgeMutationBuilderTest$EdgeStrategy#CREATED with __count__ group produces no groupRecords | removed | Group rows
+com.kakao.actionbase.core.edge.mutation.EdgeMutationBuilderTest$EdgeStrategy#__count__ group is skipped while real group is still recorded | removed | Group rows
+com.kakao.actionbase.core.edge.mutation.EdgeMutationBuilderTest$MultiEdgeStrategy#CREATED with COUNT group uses properties for directedSource | removed | Group rows
+com.kakao.actionbase.core.edge.mutation.EdgeMutationBuilderTest$MultiEdgeStrategy#DELETED with COUNT group produces groupRecords with value -1 | removed | Group rows
+com.kakao.actionbase.core.edge.mutation.EdgeMutationBuilderTest$MultiEdgeStrategy#UPDATED with COUNT group produces decrement and increment groupRecords | removed | Group rows
+com.kakao.actionbase.core.edge.mutation.EdgeMutationBuilderTest$MultiEdgeStrategy#CREATED with __count__ group produces no groupRecords | removed | Group rows
+com.kakao.actionbase.core.edge.mutation.EdgeMutationBuilderTest$MultiEdgeStrategy#__count__ group is skipped while real group is still recorded | removed | Group rows
+com.kakao.actionbase.core.edge.mutation.EdgeMutationBuilderTest$MultiEdgeStrategy#UPDATED produces count records when source changes | difference | v4 nets the counts of one change; v3 also wrote -1 and +1 to the end that did not move
+com.kakao.actionbase.core.edge.mutation.EdgeMutationBuilderTest$MultiEdgeStrategy#UPDATED produces count records when target changes | difference | v4 nets the counts of one change; v3 also wrote -1 and +1 to the end that did not move
+com.kakao.actionbase.core.edge.mutation.EdgeMutationBuilderTest$ImmutableEdgeStrategy#* | difference | v4 rejects an immutable edge whose direction is both
+com.kakao.actionbase.core.bulkload.V2MultiEdgeBulkLoadTest#testEdgeCacheIn | removed | Cache rows
+com.kakao.actionbase.core.bulkload.V2MultiEdgeBulkLoadTest#testEdgeCacheOut | removed | Cache rows
+com.kakao.actionbase.core.bulkload.V2MultiEdgeBulkLoadTest#testEdgeGroupIn | removed | Group rows
+com.kakao.actionbase.core.bulkload.V2MultiEdgeBulkLoadTest#testEdgeGroupInFromIndexedLabel | removed | Group rows
+com.kakao.actionbase.core.bulkload.V2MultiEdgeBulkLoadTest#testEdgeGroupOut | removed | Group rows
+com.kakao.actionbase.core.bulkload.V2MultiEdgeBulkLoadTest#testEdgeGroupOutFromIndexedLabel | removed | Group rows
+com/kakao/actionbase/core/bulkload/V2BulkLoadAggregationTest.kt | removed | Aggregation, group rows
+com/kakao/actionbase/core/state/InsertMergeTest.kt | removed | The INSERT_MERGE feature flag, v4 has only snapshot inserts
+com.kakao.actionbase.core.KotlinCoreJvmRuntimeTest#test inspect core | difference | v3 pinned core to Java 8; in v4 only codec targets Java 8 and this module runs on 25
+com.kakao.actionbase.core.java.state.StateCompanionTest#testInsertWithMissingRequiredFields | difference | Same rejection, other words: "Property 'x' is required"
+com.kakao.actionbase.v2.core.code.BulkEdgeEncoderTests#testCacheDimensionEmptyArrayBehavesAsNoFilter | removed | Counts cache rows
+com.kakao.actionbase.v2.core.code.BulkEdgeEncoderTests#testCacheDimensionFourBucketsHaveDistinctOrderedTags | removed | Counts cache rows
+com.kakao.actionbase.v2.core.code.BulkEdgeEncoderTests#testCacheDimensionWhitelistKeepsMatchingEdge | removed | Counts cache rows
+com.kakao.actionbase.v2.core.code.BulkEdgeEncoderTests#testCacheDimensionWhitelistSkipsNonMatchingEdge | removed | Counts cache rows
+com.kakao.actionbase.v2.core.code.BulkEdgeEncoderTests#testFetchIndexedLabelAndEncodeEdges | removed | Counts cache rows
+com.kakao.actionbase.v2.core.code.BulkEdgeEncoderTests#testFetchIndexedLabelAndEncodeEdgesInboundOnly | removed | Counts cache rows
+com.kakao.actionbase.v2.core.code.BulkEdgeEncoderTests#testFetchIndexedLabelAndEncodeEdgesOutboundOnly | removed | Counts cache rows
+com.kakao.actionbase.v2.core.code.BulkEdgeEncoderTests#testCountGroupEmitsRowsPerDirectionWithRawLongOneValue | removed | Group rows
+com.kakao.actionbase.v2.core.code.BulkEdgeEncoderTests#testCountSentinelGroupProducesNoEdgeGroupRows | removed | Group rows
+com.kakao.actionbase.v2.core.code.BulkEdgeEncoderTests#testGroupFieldReferencingSystemPropertyResolvesDirectedTarget | removed | Group rows
+com.kakao.actionbase.v2.core.code.BulkEdgeEncoderTests#testGroupFieldWithBucketEncodesFormattedDateInQualifier | removed | Group rows
+com.kakao.actionbase.v2.core.code.BulkEdgeEncoderTests#testSumGroupEncodesValueFieldAsRawLong | removed | Group rows
+com.kakao.actionbase.v2.core.code.BulkEdgeEncoderTests#testGroupsAbsentProducesNoGroupRows | removed | Group rows
+com.kakao.actionbase.v2.core.code.BulkEdgeEncoderTests#testImmutableIndexedEncodesIndexOnly | difference | v4 rejects an immutable edge whose direction is both
+com.kakao.actionbase.v2.core.code.MultiEdgeBulkEdgeEncoderTests#testMultiEdge | removed | Counts cache rows
+com.kakao.actionbase.v2.core.code.MultiEdgeBulkEdgeEncoderTests#testMultiEdgeGroupDirectionIsIndependentOfLabelDirType | removed | Group rows
+com.kakao.actionbase.v2.core.code.MultiEdgeBulkEdgeEncoderTests#testMultiEdgeGroupFieldWithBucketEncodesFormattedDateInQualifier | removed | Group rows
+com.kakao.actionbase.v2.core.code.MultiEdgeBulkEdgeEncoderTests#testMultiEdgeWithGroups | removed | Group rows
+com.kakao.actionbase.v2.core.edge.EdgeValidationTest#shouldRejectWhenNullableFieldHasTypeMismatch | difference | Same rejection, other words
+com.kakao.actionbase.v2.core.edge.EdgeValidationTest#shouldRejectWhenRequiredFieldHasTypeMismatch | difference | Same rejection, other words
+com.kakao.actionbase.v2.core.edge.EdgeValidationTest#shouldRejectWhenRequiredFieldIsMissing | difference | Same rejection, other words
+com.kakao.actionbase.v2.core.edge.EdgeValidationTest#shouldRejectWhenRequiredFieldIsNull | difference | Same rejection, other words
+com/kakao/actionbase/core/java/metadata/** | carried | Metadata wire types
+com/kakao/actionbase/core/java/jackson/** | carried | JSON helper
+com/kakao/actionbase/core/java/edge/EdgeTest.java | carried | Payload wire types
+com/kakao/actionbase/core/metadata/** | carried | Metadata wire types
+com/kakao/actionbase/core/v2/metadata/** | carried | Metadata wire types
+com/kakao/actionbase/core/payload/** | carried | Request and response wire types
+com/kakao/actionbase/core/StorageUriPatternTest.kt | carried | Name pattern
+com/kakao/actionbase/test/** | carried | Tests of the test helpers
+com/kakao/actionbase/v2/core/edge/EdgeSerDerTest.java | carried | Payload wire types
+com/kakao/actionbase/v2/core/metadata/** | carried | Metadata wire types
