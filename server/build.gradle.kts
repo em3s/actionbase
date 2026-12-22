@@ -3,6 +3,10 @@ plugins {
     alias(libs.plugins.spring.boot)
 }
 
+tasks.test {
+    systemProperty("storage", providers.gradleProperty("storage").getOrElse("memory"))
+}
+
 dependencies {
     implementation(platform(libs.spring.boot.bom))
     implementation(project(":engine"))

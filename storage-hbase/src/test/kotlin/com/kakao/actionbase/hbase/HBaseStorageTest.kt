@@ -1,11 +1,13 @@
 package com.kakao.actionbase.hbase
 
+import com.kakao.actionbase.codec.Write
 import com.kakao.actionbase.test.StorageContract
 import org.apache.hadoop.hbase.TableName
 import org.apache.hadoop.hbase.io.compress.Compression
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 
 val options =
     mapOf(
@@ -22,6 +24,21 @@ class HBaseStorageTest : StorageContract(HBaseStorageProvider().open(options)) {
         HBaseStorage(options + ("compression" to "LZ4")).use { it.create(name).block() }
 
         assertEquals(Compression.Algorithm.GZ, compressionOf(name))
+    }
+
+    @Test
+    fun `묶음에서 하나라도 실패하면 쓰기가 실패한다`() {
+        val name = "contract.batch${System.nanoTime()}"
+        val key = "likes".toByteArray()
+
+        HBaseStorage(options).use { storage ->
+            storage.create(name).block()
+            storage.table(name).write(listOf(Write.Put(key, "text".toByteArray()))).block()
+
+            assertThrows<Exception> {
+                storage.table(name).write(listOf(Write.Put("phone".toByteArray(), key), Write.Increment(key, 1))).block()
+            }
+        }
     }
 
     private fun compressionOf(name: String): Compression.Algorithm =
