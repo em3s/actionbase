@@ -5,134 +5,42 @@ sidebar:
   order: 4
 ---
 
-Queries retrieve data pre-computed during mutations.
+A query reads what a write has already prepared. For parameters and responses, see the [Query API](/api-references/query/).
 
-See [Core Concepts](/design/concepts/) for background.
+| Query | Reads                  | Example                            |
+| ----- | ---------------------- | ---------------------------------- |
+| Get   | One state row per key  | Does alice like the phone?         |
+| Count | One count row per node | How many people like the phone?    |
+| Scan  | A slice of one index   | What did alice like most recently? |
 
-## Pre-computed Structures
+## Which side to start from
 
-| Structure   | Created During | Accessed By |
-| ----------- | -------------- | ----------- |
-| EdgeState   | Mutation       | GET         |
-| EdgeIndex   | Mutation       | SCAN        |
-| EdgeCounter | Mutation       | COUNT       |
+| You give       | You get             |
+| -------------- | ------------------- |
+| `source=alice` | What alice likes    |
+| `target=phone` | Who likes the phone |
 
-You specify the query type and index. Each query accesses structures prepared at write time.
+Each side has its own counts and indexes, so both cost the same. The schema's `direction` says which sides exist.
 
-## Query Types
+## Range and filter
 
-### GET
+|          | Range                      | Filter                          |
+| -------- | -------------------------- | ------------------------------- |
+| Works on | Index fields, in order     | Any property                    |
+| Applied  | In storage, before reading | In the server, after reading    |
+| Cost     | Reads only what matches    | Reads up to `limit`, then drops |
 
-Retrieves edge state by source and target.
+Use a range for what you ask often, and add an index for it. Use a filter for the small rest.
 
-**Use case**: "Has this user viewed this product?"
+## Pages
 
-**Processing**:
+A scan returns `nextCursor` when there is more. The cursor marks a place in the index, not a number of rows. New edges do not shift the next page, and page 100 costs the same as page 1.
 
-1. Construct EdgeState key from source and target
-2. Return edge state
+## More than one step
 
-**MGet**:
+No query follows edges from node to node. To ask what alice's friends like, scan her friends, then scan the likes of each one from your app.
 
-- Multiple source or target IDs → multi-get
-- Max 25 edges per request
-- Patterns: 1 source with N targets, or M sources with 1 target
+## Next steps
 
-### SCAN
-
-Scans edges using a pre-computed index with range filtering and pagination.
-
-**Use case**: "Recent products viewed by this user"
-
-**Processing**:
-
-1. Construct EdgeIndex key prefix from source, table, direction, index
-2. Apply range filters
-3. Scan index entries
-4. Apply optional filters
-5. Apply pagination (limit, offset)
-6. Return matching edges
-
-**Index Requirement**:
-
-- Must specify which index to use
-- Index must be defined in schema
-
-### COUNT
-
-Returns the number of edges for a source node.
-
-**Use case**: "How many products has this user viewed?"
-
-**Processing**:
-
-1. Construct EdgeCounter key from source, table, direction
-2. Return pre-computed counter
-
-## Query Flow
-
-```mermaid
-flowchart TD
-    Request([Query Request]) --> Route{Query Type}
-    Route -->|GET| GetQuery[Get Query]
-    Route -->|SCAN| ScanQuery[Scan Query]
-    Route -->|COUNT| CountQuery[Count Query]
-    GetQuery --> EdgeState[Read EdgeState]
-    ScanQuery --> EdgeIndex[Read EdgeIndex]
-    CountQuery --> EdgeCounter[Read EdgeCounter]
-    EdgeState --> Response([Response])
-    EdgeIndex --> Response
-    EdgeCounter --> Response
-```
-
-## Index Ranges
-
-SCAN queries can specify ranges to filter at storage level.
-
-| Concept        | Description                                     |
-| -------------- | ----------------------------------------------- |
-| Explicit Index | Must specify which index                        |
-| Operators      | `eq`, `gt`, `lt`, `between` set scan boundaries |
-| Index Order    | Ranges applied in field order                   |
-| Sort Direction | Operator meaning depends on ASC/DESC            |
-
-### Range vs Filter
-
-| Type   | Level       | Uses Index | Performance     |
-| ------ | ----------- | ---------- | --------------- |
-| Range  | Storage     | Yes        | Fast            |
-| Filter | Application | No         | After retrieval |
-
-## Pagination
-
-| Parameter | Description                  |
-| --------- | ---------------------------- |
-| offset    | Encoded starting position    |
-| limit     | Max results (25 recommended) |
-| hasNext   | More results available       |
-
-## Query Direction
-
-| Direction | Description    | Example                   |
-| --------- | -------------- | ------------------------- |
-| OUT       | Outgoing edges | Products a user liked     |
-| IN        | Incoming edges | Users who liked a product |
-
-Separate indexes and counters maintained for each direction.
-
-## Read Path
-
-```
-Client → Server → Engine → Storage → Response
-```
-
-1. **Client**: Query via REST API
-2. **Server**: Validate request
-3. **Engine**: Construct key, retrieve data
-4. **Storage**: Return EdgeState/EdgeIndex/EdgeCounter
-5. **Response**: Return to client
-
-## Next Steps
-
-- [Guides](/guides/build-your-social-media-app/): Hands-on tutorial
-- [Query API](/api-references/query/): API reference
+- [Query API](/api-references/query/): parameters and responses
+- [Build Your Social Media App](/guides/build-your-social-media-app/): a hands-on guide

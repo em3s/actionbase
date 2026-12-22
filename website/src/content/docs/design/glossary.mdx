@@ -5,66 +5,52 @@ sidebar:
   order: 7
 ---
 
-Key terms used in Actionbase documentation.
+For the words of v2 and v3, see [Migrate to v4](/operations/migrate-to-v4/#words).
 
-## Schema Version Mapping
+## Data model
 
-v2 and v3 map almost 1:1.
+| Term               | Meaning                                                                     |
+| ------------------ | --------------------------------------------------------------------------- |
+| **Database**       | A group of collections, aliases and queues                                  |
+| **Collection**     | Edges or vertices of one schema                                             |
+| **Alias**          | A second name for a collection                                              |
+| **Queue**          | Messages in order, in partitions                                            |
+| **Edge**           | A relation from a source to a target. At most one per pair                  |
+| **Multi edge**     | An edge with its own `id`. Many per pair                                    |
+| **Immutable edge** | An edge that is only appended                                               |
+| **Vertex**         | A thing on its own, found by `id`                                           |
+| **Source**         | Who acts, such as a user                                                    |
+| **Target**         | What is acted on, such as a product                                         |
+| **Node**           | Either end of an edge                                                       |
+| **Property**       | A named value on an edge or a vertex                                        |
+| **Direction**      | Which ends have counts and indexes: `out` (source), `in` (target) or `both` |
 
-| v2 (Current) | v3 (Future) | Description                   |
-| ------------ | ----------- | ----------------------------- |
-| service      | database    | Namespace for grouping tables |
-| label        | table       | Edge schema definition        |
-| src          | source      | Who performed the interaction |
-| tgt          | target      | What received the interaction |
-| ts           | version     | Timestamp for ordering        |
-| fields       | properties  | Edge attributes               |
-| dirType      | direction   | Direction type                |
-| indices      | indexes     | Query indexes                 |
-| desc         | comment     | Description                   |
+## Write
 
-- **Schema API**: v2 — migrating to v3
-- **Query/Mutation APIs**: v3
-
-## Data Model
-
-| Term            | Description                                                    |
-| --------------- | -------------------------------------------------------------- |
-| **Edge**        | A relationship representing a user interaction                 |
-| **Source**      | Who — the entity performing the interaction (e.g., user_id)    |
-| **Target**      | What — the entity receiving the interaction (e.g., product_id) |
-| **Properties**  | Attributes on an edge (e.g., `created_at`)                     |
-| **Unique-edge** | Edge identified by (source, target) pair                       |
-| **Multi-edge**  | Edge identified by ID; multiple per (source, target)           |
-| **Index**       | Pre-computed structure for querying                            |
-| **Alias**       | Alternative name for a label/table                             |
-
-## Query and Mutation
-
-| Term          | Description                                                   |
+| Term          | Meaning                                                       |
 | ------------- | ------------------------------------------------------------- |
-| **COUNT**     | Query returning number of edges                               |
-| **GET**       | Query retrieving edge by source and target                    |
-| **SCAN**      | Query scanning edges using pre-computed index                 |
-| **Start**     | Starting node for SCAN/COUNT; source when OUT, target when IN |
-| **Direction** | `OUT` (source→target) or `IN` (target←source)                 |
-| **Range**     | Index-based scan boundaries at storage level                  |
-| **Filter**    | Post-retrieval filtering at application level                 |
-| **Version**   | Client timestamp (ms/ns) for concurrency and event ordering   |
-| **Offset**    | Encoded pagination position                                   |
-| **Limit**     | Max results (25 recommended)                                  |
+| **Operation** | One `insert`, `update` or `delete`                            |
+| **Version**   | A number that orders the writes to a key, normally the time   |
+| **Mode**      | `sync` applies the write now, `async` only puts it in the WAL |
+| **WAL**       | Write-ahead log: each write as it came in                     |
+| **CDC**       | Change data capture: what each write changed                  |
 
-## Write-Time Optimization
+## Read
 
-| Term            | Description                              |
-| --------------- | ---------------------------------------- |
-| **EdgeState**   | Current edge state, accessed by GET      |
-| **EdgeIndex**   | Sorted index entries, accessed by SCAN   |
-| **EdgeCounter** | Pre-computed counters, accessed by COUNT |
+| Term       | Meaning                                           |
+| ---------- | ------------------------------------------------- |
+| **Get**    | Read by key                                       |
+| **Count**  | Read the number of edges of a node                |
+| **Scan**   | Read the edges of a node in the order of an index |
+| **Range**  | Conditions that narrow what a scan reads          |
+| **Filter** | Conditions that drop edges after they are read    |
+| **Cursor** | The place where the next page starts              |
 
-## Data Pipeline
+## Stored rows
 
-| Term    | Description                             |
-| ------- | --------------------------------------- |
-| **WAL** | Write-Ahead Log for durability/recovery |
-| **CDC** | Change Data Capture for downstream sync |
+| Term      | Meaning                                                      |
+| --------- | ------------------------------------------------------------ |
+| **State** | What an edge or vertex is now. Read by get                   |
+| **Index** | Edges in order. Read by scan                                 |
+| **Count** | The number of edges of a node. Read by count                 |
+| **Lock**  | A short-lived row that lets one write at a time change a key |

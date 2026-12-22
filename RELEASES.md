@@ -12,15 +12,9 @@ Versions follow the format `MAJOR.MINOR.PATCH`:
 
 Example: `1.2.3` → Major 1, Minor 2, Patch 3
 
-## Current stage (0.x.x)
+## Current stage
 
-Actionbase has been running in production internally at Kakao. The open-source release is in preparation. During the `0.x.x` phase:
-
-- APIs may change between releases
-- Installation and operations guides are being prepared
-- Feedback and experimentation are welcome
-
-The `1.0.0` release will mark the point where external users can deploy Actionbase in production environments.
+Version 4 is a rewrite with one new API (`/v4`). It keeps the stored rows of earlier versions. See [Migrate to v4](https://kakao.github.io/actionbase/operations/migrate-to-v4/).
 
 ## Release workflow
 
@@ -91,8 +85,6 @@ Exception: when `main` has diverged significantly and cherry-pick is not feasibl
 
 ## Compatibility promise
 
-The following applies **after 1.0.0**:
-
 - **PATCH** releases are always safe to upgrade
 - **MINOR** releases add features without breaking existing functionality
 - **MAJOR** releases may include breaking changes; migration guides will be provided
@@ -116,19 +108,12 @@ As the project matures, we may introduce Long-Term Support (LTS) releases with e
 
 Each module releases independently.
 
-| Module         | Artifact     | Distribution               |
-| -------------- | ------------ | -------------------------- |
-| **codec-java** | Java library | Maven (Central planned)    |
-| **core**       | Java library | Not yet published          |
-| **server**     | Docker image | `ghcr.io/kakao/actionbase` |
-| **cli**        | Binary       | GitHub Releases            |
+| Module     | Artifact                       | Distribution               |
+| ---------- | ------------------------------ | -------------------------- |
+| **codec**  | Java 8 library                 | Maven (Central planned)    |
+| **server** | Docker images, one per storage | `ghcr.io/kakao/actionbase` |
+| **cli**    | Binary                         | GitHub Releases            |
 
-### Compatibility
-
-| codec-java | Actionbase (server) |
-| ---------- | ------------------- |
-| 0.6.0      | 0.5.x               |
-| 0.3.0      | 0.4.x               |
-| 0.2.0      | 0.3.x               |
+The tags of the server images are `<version>-hbase`, `<version>-slatedb` and `<version>-redis`.
 
 Release announcements are posted in [GitHub Releases](https://github.com/kakao/actionbase/releases).

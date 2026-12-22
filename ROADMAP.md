@@ -5,38 +5,35 @@ No timeline commitments. Items may shift based on community feedback.
 - 📦 `pub` Already built internally, needs open-source release or documentation
 - 💪 `new` New development
 
+## Done in v4
+
+- [x] One storage for data and metadata. No MySQL
+- [x] Storage without HBase: SlateDB and Redis
+- [x] WAL and CDC to Kafka, HBase or S2
+- [x] One API version, with documentation that runs as tests
+
 ## Features
 
-- [ ] 📦 `pub` Real-time aggregation
-- [ ] 💪 `new` Bounded multi-hop queries
 - [ ] 💪 `new` Real-time top-N queries (leaderboards)
-- [ ] 💪 `new` Metadata v2 → v3
-- [ ] 💪 `new` Metastore consolidation
+- [ ] 💪 `new` Cleanup of rows left by deleted collections
 
 ## Ecosystem
 
-- [ ] 📦 `pub` Migration pipeline (Spark-based HBase bulk loading)
-- [ ] 📦 `pub` Async processor (Spark Streaming, WAL-driven)
+- [ ] 📦 `pub` Bulk loading pipeline (Spark)
+- [ ] 📦 `pub` Consumer for `async` writes (Spark Streaming)
 - [ ] 📦 `pub` Shadow testing (mirroring traffic to a test cluster)
 
 ## Production
 
-- [ ] 📦 `pub` 1.0.0 release (production-ready for external users)
 - [ ] 📦 `pub` Provisioning guide for Kubernetes
-- [ ] 📦 `pub` Configuration reference
 - [ ] 📦 `pub` Operations and monitoring guide
-- [ ] 📦 `pub` Test-driven documentation (tests as contracts)
-- [ ] 📦 `pub` Zero-downtime migration (legacy → Actionbase)
-- [ ] 💪 `new` Zero-downtime migration (storage backend migration)
+- [ ] 📦 `pub` Zero-downtime migration (legacy to Actionbase)
+- [ ] 💪 `new` Benchmarks of v4
 
-## Exploring
+## Not planned
 
-- [ ] 💪 `new` Lightweight deployment without HBase and Kafka (e.g., [SlateDB](https://github.com/slatedb/slatedb), [S2](https://github.com/s2-streamstore/s2))
-
-## Not Planned
-
-- General-purpose graph queries
-- Unbounded traversal or analytics
+- General-purpose graph queries, or queries of several steps
+- Aggregations and analytics
 - Building another storage engine
 
 ## Feedback

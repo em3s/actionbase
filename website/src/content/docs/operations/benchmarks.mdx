@@ -1,38 +1,24 @@
 ---
 title: Benchmarks
-description: Performance benchmarks and metrics for Actionbase
+description: Performance numbers from production
 sidebar:
-  order: 3
+  order: 5
 ---
 
-Performance benchmarks for Actionbase.
+These numbers come from production at Kakao, on the versions before v4 and on HBase. They are approximate. v4 has not been measured yet.
 
-**Note:** At this initial release, benchmark results are approximate. We plan to provide transparent benchmarks using generalized datasets in future releases.
+## Traffic
 
-## Production Infrastructure
+- Peak: about 33,000 requests per second (2 million per minute), 15% writes and 85% reads
+- Latency: about 5 ms for a read, 20 ms for a write
+- Capacity: over 60,000 requests per second in an internal test
 
-Actionbase runs as stateless services that can scale horizontally:
+## Machines
 
-- **Ingress** (Actionbase): 9 nodes (6 cores, 12GB RAM) — API gateway, request routing
-- **Worker** (Actionbase): 9 nodes (40 cores, 64GB RAM) — mutation processing, query execution
-- **HBase**: 9 region servers (20 cores, 64GB RAM each) — storage backend
+| Role                      | Nodes | Each            |
+| ------------------------- | ----- | --------------- |
+| Ingress (routing)         | 9     | 6 cores, 12 GB  |
+| Worker (reads and writes) | 9     | 40 cores, 64 GB |
+| HBase region server       | 9     | 20 cores, 64 GB |
 
-Ingress and Worker are Actionbase deployments. They maintain no local state—all data resides in the storage backend (HBase). This stateless architecture enables:
-
-- **Horizontal scaling**: Add nodes without data migration
-- **Rolling updates**: Deploy without downtime
-- **Failure recovery**: Any node can handle any request
-
-## Production Traffic
-
-Current peak: ~33k RPS (2M RPM). Typical workload: ~15% write, ~85% read.
-
-- **Latency**: Read ~5ms, Write ~20ms
-
-## Capacity
-
-60k+ RPS in internal testing.
-
-## Scalability
-
-Linear within tested range.
+Servers keep no data of their own when the storage is HBase, so you scale by adding nodes. Growth was linear in the range we tested.
