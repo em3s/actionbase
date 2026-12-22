@@ -186,7 +186,8 @@ For `multiEdge`, `vertex` and queues, see the API below.
 
 These are hard to undo. Ask a person first:
 
-- The type, `source`, `target` and `storage` of a collection, and the type of a property, cannot change.
+- The type, `direction`, `source`, `target` and `storage` of a collection, and the type of a property, cannot change.
+- A property added later must be nullable.
 - A new index holds only edges written after it was added.
 - Deleting a collection, or a range of immutable edges.
 

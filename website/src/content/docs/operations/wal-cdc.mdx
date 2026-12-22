@@ -91,7 +91,7 @@ POST /v4/databases/{database}/collections/{collection}/edges?mode=sync
 
 For the kind `vertex`, use `/vertices`. For a queue, put its name in `{collection}`.
 
-- **`edge`, `multiEdge`, `vertex`**: any order works, and so does sending twice. The version decides. In another order a count row of 0 may be left or missing, but every query returns the same.
+- **`edge`, `multiEdge`, `vertex`**: any order works, and so does sending twice. The version decides. Only an insert and a delete with the same version must keep their order. In another order a count row of 0 may be left or missing, but every query returns the same.
 - **`immutableEdge` and queues**: keep the order of each `source`, because a delete must come after its insert. A range delete or a commit is in the WAL as one `delete` per row. A message keeps its partition and `id`, so a replay does not add messages.
 
 To rebuild a storage, create the same definitions first and replay the WAL. The CDC works too, but it has no immutable edges.

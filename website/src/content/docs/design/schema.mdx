@@ -20,7 +20,7 @@ A **database** holds **collections** of edges or vertices, **aliases** for them,
 
 ## Properties
 
-A property has a name and a type. Mark it `"nullable": false` if every insert must have it. Writes with unknown properties or wrong types are refused.
+A property has a name and a type. Mark it `"nullable": false` if every insert must have it. Writes with unknown properties or wrong types are refused. A property added later must be nullable, because rows may be stored without it.
 
 ## Direction
 

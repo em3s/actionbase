@@ -61,6 +61,13 @@
     reply: {error: {code: bad_request, message: "The type of property 'age' cannot change"}}
     collections/users: {audit: {revision: 1}}
 
+- name: a required property cannot be added later
+  given: []
+  when: {put: collections/users, body: {schema: {type: vertex, id: {type: string}, properties: [{name: age, type: long}, {name: city, type: string, nullable: false}]}}}
+  then:
+    reply: {error: {code: bad_request, message: "Property 'city' must be nullable, because rows may be stored without it"}}
+    collections/users: {audit: {revision: 1}}
+
 - name: async is refused without a WAL or an async queue
   given: []
   when: {post: "collections/likes/edges?mode=async", body: {operations: []}}
