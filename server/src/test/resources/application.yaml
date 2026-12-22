@@ -1,0 +1,4 @@
+actionbase:
+  role: all
+  storage:
+    type: memory

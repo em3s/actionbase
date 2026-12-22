@@ -1,0 +1,73 @@
+- name: 페이지를 넘기면 다음 것부터 이어진다
+  given:
+    - post: collections/likes/edges
+      body:
+        operations:
+          - {op: insert, edge: {version: 1, source: alice, target: book, properties: {price: 10}}}
+          - {op: insert, edge: {version: 2, source: alice, target: cup, properties: {price: 10}}}
+          - {op: insert, edge: {version: 3, source: alice, target: phone, properties: {price: 20}}}
+  when: {get: "collections/likes/indexes/recent/edges?source=alice&limit=2"}
+  then:
+    reply: {edges: [{target: phone}, {target: cup}], nextCursor: 03_________9NGN1cAA}
+    collections/likes/indexes/recent/edges?source=alice&limit=2&cursor=03_________9NGN1cAA: {edges: [{target: book}], nextCursor: null}
+
+- name: range는 경계를 연산자대로 넣고 뺀다
+  given:
+    - post: collections/likes/edges
+      body:
+        operations:
+          - {op: insert, edge: {version: 1, source: alice, target: gum}}
+          - {op: insert, edge: {version: 2, source: alice, target: book, properties: {price: 10}}}
+          - {op: insert, edge: {version: 3, source: alice, target: cup, properties: {price: 20}}}
+          - {op: insert, edge: {version: 4, source: alice, target: phone, properties: {price: 30}}}
+  when: {get: "collections/likes/indexes/cheap/edges?source=alice&range=price:eq:20"}
+  then:
+    reply: {edges: [{target: cup}]}
+    collections/likes/indexes/cheap/edges?source=alice&range=price:gt:10: {edges: [{target: cup}, {target: phone}]}
+    collections/likes/indexes/cheap/edges?source=alice&range=price:gte:10: {edges: [{target: book}, {target: cup}, {target: phone}]}
+    collections/likes/indexes/cheap/edges?source=alice&range=price:lt:20: {edges: [{target: book}]}
+    collections/likes/indexes/cheap/edges?source=alice&range=price:lte:20: {edges: [{target: book}, {target: cup}]}
+    collections/likes/indexes/cheap/edges?source=alice&range=price:bt:10,20: {edges: [{target: book}, {target: cup}]}
+
+- name: 내림차순 색인도 range의 뜻은 같다
+  given:
+    - post: collections/likes/edges
+      body:
+        operations:
+          - {op: insert, edge: {version: 1, source: alice, target: gum}}
+          - {op: insert, edge: {version: 2, source: alice, target: book, properties: {price: 10}}}
+          - {op: insert, edge: {version: 3, source: alice, target: cup, properties: {price: 20}}}
+          - {op: insert, edge: {version: 4, source: alice, target: phone, properties: {price: 30}}}
+  when: {get: "collections/likes/indexes/recent/edges?source=alice&range=version:gt:2"}
+  then:
+    reply: {edges: [{target: phone}, {target: cup}]}
+    collections/likes/indexes/recent/edges?source=alice&range=version:lte:2: {edges: [{target: book}, {target: gum}]}
+    collections/likes/indexes/recent/edges?source=alice&range=version:bt:2,3: {edges: [{target: cup}, {target: book}]}
+
+- name: filter는 색인에 없는 속성으로도 거른다
+  given:
+    - post: collections/likes/edges
+      body:
+        operations:
+          - {op: insert, edge: {version: 1, source: alice, target: gum}}
+          - {op: insert, edge: {version: 2, source: alice, target: book, properties: {price: 10}}}
+          - {op: insert, edge: {version: 3, source: alice, target: cup, properties: {price: 20}}}
+          - {op: insert, edge: {version: 4, source: alice, target: phone, properties: {price: 30}}}
+  when: {get: "collections/likes/indexes/recent/edges?source=alice&filter=price:in:10,30"}
+  then:
+    reply: {edges: [{target: phone}, {target: book}]}
+
+- name: 반대 방향에서도 같은 edge가 보인다
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone}}, {op: insert, edge: {version: 2, source: bob, target: phone}}]}}
+  when: {get: "collections/likes/indexes/recent/edges?target=phone"}
+  then:
+    reply: {edges: [{source: bob, target: phone}, {source: alice, target: phone}]}
+    collections/likes/edges/count?target=phone,cup: {counts: [{node: phone, count: 2}, {node: cup, count: 0}]}
+
+- name: 여러 source와 target을 한 번에 읽고 없는 것은 빠진다
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone}}, {op: insert, edge: {version: 2, source: bob, target: cup}}]}}
+  when: {get: "collections/likes/edges?source=alice,bob&target=phone,cup"}
+  then:
+    reply: {edges: [{source: alice, target: phone}, {source: bob, target: cup}], nextCursor: null}

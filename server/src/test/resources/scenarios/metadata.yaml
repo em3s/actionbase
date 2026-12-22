@@ -1,0 +1,36 @@
+- name: alias로 쓰면 원래 collection에 남는다
+  given: []
+  when: {post: collections/hearts/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone}}]}}
+  then:
+    reply: {results: [{status: created}]}
+    collections/likes/edges?source=alice&target=phone: {edges: [{version: 1}]}
+
+- name: PUT은 준 것만 바꾸고 revision을 올린다
+  given: []
+  when: {put: collections/likes, body: {description: 좋아요}}
+  then:
+    reply: {collection: likes, description: 좋아요, active: true, audit: {revision: 2}}
+
+- name: 비활성 collection은 읽고 쓸 수 없지만 정의는 보인다
+  given: [{put: collections/users, body: {active: false}}]
+  when: {get: "collections/users/vertices?ids=alice"}
+  then:
+    reply: {error: {code: conflict}}
+    collections/users: {active: false, schema: {type: vertex}}
+
+- name: 속성을 더하면 옛 edge는 그 속성이 비어 보인다
+  given:
+    - {post: collections/users/vertices, body: {operations: [{op: insert, vertex: {version: 1, id: alice, properties: {age: 30}}}]}}
+  when:
+    put: collections/users
+    body: {schema: {type: vertex, id: {type: string}, properties: [{name: age, type: long}, {name: job, type: string}]}}
+  then:
+    reply: {audit: {revision: 2}}
+    collections/users/vertices?ids=alice: {vertices: [{properties: {age: 30, job: null}}]}
+
+- name: 비활성화한 뒤에만 지울 수 있다
+  given: [{put: queues/mails, body: {active: false}}]
+  when: {delete: queues/mails}
+  then:
+    reply: {status: 204}
+    queues/mails: {error: {code: not_found}}

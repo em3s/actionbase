@@ -24,7 +24,6 @@ data class Settings(
 ) {
     data class Storage(
         val type: String,
-        val defaultTable: String = "actionbase.data",
         val systemTable: String = "actionbase.system",
         val options: Map<String, String> = emptyMap(),
     )
@@ -48,7 +47,6 @@ class Server {
                 storage = storage,
                 wal = openLog(settings.wal.type, settings.wal.options),
                 cdc = openLog(settings.cdc.type, settings.cdc.options),
-                defaultTable = settings.storage.defaultTable,
                 systemTable = settings.storage.systemTable,
                 refreshEvery = settings.refreshEvery,
             )
