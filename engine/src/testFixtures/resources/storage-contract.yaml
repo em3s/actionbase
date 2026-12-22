@@ -1,0 +1,59 @@
+- name: 쓴 값을 읽고 없는 키는 빠진다
+  given: [{put: {phone: "10", book: "20"}}]
+  when: {get: [phone, cup]}
+  then: {phone: "10"}
+
+- name: 나중에 쓴 값이 남는다
+  given: [{put: {phone: "10"}}, {put: {phone: "12"}}]
+  when: {get: [phone]}
+  then: {phone: "12"}
+
+- name: 쓰기와 삭제를 한 번에 보낼 수 있다
+  given: [{put: {phone: "10"}}, {put: {book: "20"}, delete: phone}]
+  when: {get: [phone, book]}
+  then: {book: "20"}
+
+- name: 스캔은 키 순서대로 끝 키 앞까지 읽는다
+  given: [{put: {c: "3", a: "1", d: "4", b: "2"}}]
+  when: {scan: {start: a, stop: d}}
+  then: {a: "1", b: "2", c: "3"}
+
+- name: 스캔은 limit만큼만 읽는다
+  given: [{put: {a: "1", b: "2", c: "3"}}]
+  when: {scan: {start: a, stop: z, limit: 2}}
+  then: {a: "1", b: "2"}
+
+- name: 시작이 끝보다 크거나 같은 스캔은 비어 있다
+  given: [{put: {a: "1"}}]
+  when: {scan: {start: b, stop: a}}
+  then: {}
+
+- name: 개수는 더하고 뺀 만큼 바뀐다
+  given: [{increment: {likes: 3}}, {increment: {likes: -1}}]
+  when: {count: likes}
+  then: 2
+
+- name: 동시에 더해도 개수를 잃지 않는다
+  given: [{increment: {likes: 1}, atOnce: 50}]
+  when: {count: likes}
+  then: 50
+
+- name: 이미 있으면 새로 넣지 않는다
+  given: [{putIfAbsent: {lock: alice}}]
+  when: {putIfAbsent: {lock: bob}}
+  then: false
+
+- name: 비어 있으면 새로 넣는다
+  given: []
+  when: {putIfAbsent: {lock: alice}}
+  then: true
+
+- name: 값이 다르면 지우지 않는다
+  given: [{put: {lock: alice}}]
+  when: {deleteIfEquals: {lock: bob}}
+  then: false
+
+- name: 값이 같을 때만 지운다
+  given: [{put: {lock: alice}}]
+  when: {deleteIfEquals: {lock: alice}}
+  then: true

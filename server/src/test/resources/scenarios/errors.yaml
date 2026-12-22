@@ -1,0 +1,52 @@
+- name: 자료형이 다르면 묶음 전체를 쓰지 않는다
+  given: []
+  when: {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: cup}}, {op: insert, edge: {version: 1, source: alice, target: phone, properties: {price: cheap}}}]}}
+  then:
+    reply: {error: {code: bad_request, message: "'price' must be long, got 'cheap'"}}
+    collections/likes/edges/count?source=alice: {counts: [{count: 0}]}
+
+- name: 스키마에 없는 속성은 거절한다
+  given: []
+  when: {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone, properties: {color: red}}}]}}
+  then: {reply: {error: {code: bad_request, message: "Unknown property 'color'"}}}
+
+- name: 필수 속성이 없으면 거절한다
+  given: []
+  when: {post: collections/views/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone}}]}}
+  then: {reply: {error: {code: bad_request, message: "Property 'at' is required"}}}
+
+- name: 색인 순서를 건너뛴 range는 거절한다
+  given: []
+  when: {get: "collections/likes/indexes/recent/edges?source=alice&range=price:eq:1"}
+  then: {reply: {error: {code: bad_request, message: "The range of index 'recent' must follow its fields in order: [version]"}}}
+
+- name: 없는 collection은 404다
+  given: []
+  when: {get: "collections/nope/edges/count?source=alice"}
+  then: {reply: {error: {code: not_found}}}
+
+- name: 같은 이름은 두 번 만들 수 없다
+  given: []
+  when: {post: queues, body: {queue: likes}}
+  then:
+    reply: {error: {code: conflict}}
+    collections/likes: {collection: likes, audit: {revision: 1}}
+
+- name: 켜져 있는 collection은 지울 수 없다
+  given: []
+  when: {delete: collections/users}
+  then:
+    reply: {error: {code: conflict}}
+    collections/users: {active: true}
+
+- name: 속성의 자료형은 바꿀 수 없다
+  given: []
+  when: {put: collections/users, body: {schema: {type: vertex, id: {type: string}, properties: [{name: age, type: string}]}}}
+  then:
+    reply: {error: {code: bad_request, message: "The type of property 'age' cannot change"}}
+    collections/users: {audit: {revision: 1}}
+
+- name: WAL이 없으면 async를 받지 않는다
+  given: []
+  when: {post: "collections/likes/edges?mode=async", body: {operations: []}}
+  then: {reply: {error: {code: bad_request}}}
