@@ -46,6 +46,7 @@ class HBaseLogTest {
         Record(
             id = "$version",
             time = version,
+            tenant = "actionbase",
             database = "shop",
             collection = "likes",
             kind = "edge",

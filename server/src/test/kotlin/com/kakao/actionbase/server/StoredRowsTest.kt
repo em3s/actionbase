@@ -23,7 +23,7 @@ import java.util.HexFormat
     webEnvironment = RANDOM_PORT,
     properties = [
         "actionbase.storage.type=hbase",
-        "actionbase.storage.system-table=contract.system_\${random.uuid}",
+        "actionbase.tenant=contract_\${random.int(1000000)}",
         "actionbase.storage.options.compression=GZ",
         "actionbase.storage.options.hbase.zookeeper.quorum=\${HBASE_ZOOKEEPER_QUORUM:127.0.0.1}",
     ],
