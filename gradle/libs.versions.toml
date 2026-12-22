@@ -20,9 +20,10 @@ junit-launcher = { module = "org.junit.platform:junit-platform-launcher" }
 reactor = { module = "io.projectreactor:reactor-core" }
 jackson-kotlin = { module = "tools.jackson.module:jackson-module-kotlin" }
 slf4j = { module = "org.slf4j:slf4j-api" }
-lz4 = "org.lz4:lz4-java:1.8.0"
+lz4 = "at.yawk.lz4:lz4-java:1.16.0"
 jackson-annotations = "com.fasterxml.jackson.core:jackson-annotations:2.21"
 jackson2-yaml = "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.21.1"
 jackson2-kotlin = "com.fasterxml.jackson.module:jackson-module-kotlin:2.21.1"
 junit5 = "org.junit.jupiter:junit-jupiter:5.14.3"
 junit5-launcher = "org.junit.platform:junit-platform-launcher:1.14.3"
+kafka = "org.apache.kafka:kafka-clients:4.4.0"
