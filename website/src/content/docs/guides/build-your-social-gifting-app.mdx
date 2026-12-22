@@ -1,33 +1,238 @@
 ---
 title: Build Your Social Gifting App
-description: Build social-commerce gifting features using multi-edge
+description: Send many gifts between the same two people with multi edges
 sidebar:
   order: 3
-  attrs:
-    class: sidebar-wip
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-<Aside type="note">This guide is being prepared.</Aside>
+You will run a small app for sending gifts to friends:
 
-This guide will demonstrate how to build social-commerce gifting features using Actionbase's **multi-edge** capabilities.
+- **Send**: pick a friend and a gift, with the friend's wishes shown first
+- **Sent and received**: list gifts both ways, with counts
+- **Status**: accept or decline a gift
 
-## Features to Implement
+You need Docker and a web browser.
 
-- Gift sending and receiving history
-- Multiple gifts between the same users
-- Gift statistics and recommendations
+## 1. Start the app
 
-## Actionbase Capability: Multi-Edge
+```bash
+docker run -p 8080:8080 ghcr.io/kakao/actionbase:standalone
+```
 
-By default, Actionbase edges are **unique-edge**—identified by (source, target) pairs. Multi-edge extends this model:
+Open `http://localhost:8080/gifting.html`. The app is on the left, and the **API calls** panel is on the right.
 
-- **Unique-edge**: One edge per (source, target) pair
-- **Multi-edge**: Multiple edges per (source, target) pair, each identified by a unique `id`
+## 2. Set up
 
-Multi-edge is useful when you need to track multiple interactions between the same entities, such as gift records where the same user can send multiple gifts to the same recipient.
+Click **Set up**. It creates the `gifting` database with two collections, `gifts` and `wishes`, and adds a few of each.
 
-## Coming Soon
+![The Set up screen](/images/guides/gifting/01-set-up.png)
 
-This guide will be available in a future release. Start with the [Build Your Social Media App](/guides/build-your-social-media-app/) guide to learn Actionbase's core functionality first.
+A normal edge is unique for each source and target, so alice could give bob only one gift. A **multi edge** has its own `id`, so there can be many between the same two people.
+
+```bash
+curl -X POST "http://localhost:8080/v4/databases" \
+  -H "Content-Type: application/json" \
+  -d '{"database": "gifting"}'
+```
+
+```bash
+curl -X POST "http://localhost:8080/v4/databases/gifting/collections" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "collection": "gifts",
+    "schema": {
+      "type": "multiEdge",
+      "id": {"type": "string"},
+      "source": {"type": "string"},
+      "target": {"type": "string"},
+      "properties": [
+        {"name": "product", "type": "string", "nullable": false},
+        {"name": "message", "type": "string"},
+        {"name": "status", "type": "string", "nullable": false},
+        {"name": "sentAt", "type": "long", "nullable": false}
+      ],
+      "indexes": [{"name": "recent", "fields": [{"name": "sentAt", "order": "desc"}]}]
+    }
+  }'
+```
+
+The index sorts by `sentAt`, not by `version`. A status change makes a new version, and that should not move a gift to the top of the list.
+
+## 3. Send two gifts to the same friend
+
+You are **alice**, and **bob** is selected. The products bob wished for come first. That is the whole suggestion rule, and it is one read:
+
+```bash
+curl "http://localhost:8080/v4/databases/gifting/collections/wishes/indexes/recent/edges?source=bob"
+```
+
+```json
+{
+  "edges": [
+    { "version": 2, "source": "bob", "target": "camera", "properties": {} },
+    { "version": 1, "source": "bob", "target": "headphones", "properties": {} }
+  ],
+  "nextCursor": null
+}
+```
+
+Pick **Headphones**, write a message and click **Send Headphones to bob**.
+
+![Picking a gift for bob](/images/guides/gifting/02-send.png)
+
+Then go back to **Send** and send a **Camera** too. Each click sends one gift. Here are both in one request:
+
+```bash
+curl -X POST "http://localhost:8080/v4/databases/gifting/collections/gifts/edges" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "operations": [
+      {"op": "insert", "edge": {
+        "version": 1766412000000, "id": "alice-1766412000000", "source": "alice", "target": "bob",
+        "properties": {"product": "headphones", "message": "For you", "status": "sent", "sentAt": 1766412000000}
+      }},
+      {"op": "insert", "edge": {
+        "version": 1766412060000, "id": "alice-1766412060000", "source": "alice", "target": "bob",
+        "properties": {"product": "camera", "message": "", "status": "sent", "sentAt": 1766412060000}
+      }}
+    ]
+  }'
+```
+
+```json
+{
+  "results": [
+    { "status": "created", "id": "alice-1766412000000" },
+    { "status": "created", "id": "alice-1766412060000" }
+  ]
+}
+```
+
+The `id` is the sender and the time. Sending the same request twice does not make a second gift, because the `id` is the same.
+
+<Aside type="note">
+  These curls have their own ids. If you click and also run them, you get both sets of gifts, and
+  your counts are higher than the ones below.
+</Aside>
+
+## 4. See what you sent
+
+The **Sent** tab shows both gifts, with the newest first.
+
+![Two gifts from alice to bob](/images/guides/gifting/03-sent.png)
+
+```bash
+curl "http://localhost:8080/v4/databases/gifting/collections/gifts/indexes/recent/edges?source=alice"
+```
+
+```json
+{
+  "edges": [
+    {
+      "version": 1766412060000,
+      "id": "alice-1766412060000",
+      "source": "alice",
+      "target": "bob",
+      "properties": {
+        "product": "camera",
+        "message": "",
+        "status": "sent",
+        "sentAt": 1766412060000
+      }
+    },
+    {
+      "version": 1766412000000,
+      "id": "alice-1766412000000",
+      "source": "alice",
+      "target": "bob",
+      "properties": {
+        "product": "headphones",
+        "message": "For you",
+        "status": "sent",
+        "sentAt": 1766412000000
+      }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+The line at the top of the app comes from two counts. `source=alice` counts gifts sent, and `target=alice` counts gifts received.
+
+```bash
+curl "http://localhost:8080/v4/databases/gifting/collections/gifts/edges/count?source=alice"
+```
+
+```json
+{ "counts": [{ "node": "alice", "count": 2 }] }
+```
+
+```bash
+curl "http://localhost:8080/v4/databases/gifting/collections/gifts/edges/count?target=alice"
+```
+
+```json
+{ "counts": [{ "node": "alice", "count": 2 }] }
+```
+
+## 5. Accept a gift
+
+Change **You are** to **bob** and open **Received**. The same edges are there, read from the other end with `target=bob`. Click **Accept** on the camera.
+
+![bob accepted the camera](/images/guides/gifting/04-received.png)
+
+```bash
+curl -X POST "http://localhost:8080/v4/databases/gifting/collections/gifts/edges" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "operations": [
+      {"op": "update", "edge": {
+        "version": 1766412120000, "id": "alice-1766412060000", "properties": {"status": "accepted"}
+      }}
+    ]
+  }'
+```
+
+```json
+{ "results": [{ "status": "updated", "id": "alice-1766412060000" }] }
+```
+
+An `update` changes only the properties you send. The `id` is enough to find the gift. The product and the message stay as they were:
+
+```bash
+curl "http://localhost:8080/v4/databases/gifting/collections/gifts/edges?ids=alice-1766412060000"
+```
+
+```json
+{
+  "edges": [
+    {
+      "version": 1766412120000,
+      "id": "alice-1766412060000",
+      "source": "alice",
+      "target": "bob",
+      "properties": {
+        "product": "camera",
+        "message": "",
+        "status": "accepted",
+        "sentAt": 1766412060000
+      }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+Switch back to **alice** and open **Sent**. The camera is now accepted there too, because it is the same edge.
+
+## What to know before you use this
+
+Actionbase stores the status you send. It does not check who sends it, or whether "sent" may become "accepted". Do those checks in your own server before you call Actionbase.
+
+## Try more
+
+- Decline a gift as bob, then look at it as alice.
+- Read the code in [`guides/src/gifting.tsx`](https://github.com/kakao/actionbase/blob/main/guides/src/gifting.tsx).
+- Go back to [the social app](/guides/build-your-social-media-app/) or [the commerce app](/guides/build-your-commerce-app-with-live-fomo-counters/).
