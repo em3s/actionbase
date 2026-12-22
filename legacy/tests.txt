@@ -72,3 +72,53 @@ com/kakao/actionbase/core/StorageUriPatternTest.kt | carried | Name pattern
 com/kakao/actionbase/test/** | carried | Tests of the test helpers
 com/kakao/actionbase/v2/core/edge/EdgeSerDerTest.java | carried | Payload wire types
 com/kakao/actionbase/v2/core/metadata/** | carried | Metadata wire types
+com/kakao/actionbase/server/api/control/** | removed | Control API
+com/kakao/actionbase/server/control/** | removed | Control API
+com/kakao/actionbase/server/api/graph/v2/admin/** | removed | Admin API
+com/kakao/actionbase/server/api/graph/v3/datastore/** | removed | Admin API of HBase tables
+com/kakao/actionbase/server/api/graph/v3/EdgeAggCountSentinelE2ETest.kt | removed | Aggregation
+com/kakao/actionbase/server/api/graph/v3/EdgeCacheQueryE2ETest.kt | removed | seek and cache rows
+com/kakao/actionbase/server/api/graph/v3/metadata/MetadataAgg*.kt | removed | Aggregation
+com/kakao/actionbase/server/api/graph/v3/query/** | removed | Prepared query
+com/kakao/actionbase/server/api/graph/v3/EdgeMutationInsertMergeTest.kt | removed | The INSERT_MERGE feature flag
+com/kakao/actionbase/server/api/graph/v3/EdgeMutationForceSyncTest.kt | removed | The server-wide mutation mode and its force=true
+com/kakao/actionbase/server/configuration/ServerPropertiesTest.kt | removed | Binding of the INSERT_MERGE feature flag
+com/kakao/actionbase/server/filter/** | removed | Read-only, role and token filters
+com/kakao/actionbase/server/test/InvalidWalConfig.kt | internal | v3 WAL wiring, no test in it
+com/kakao/actionbase/server/api/graph/v3/metadata/V3MetadataConverterTest.kt | internal | Converts between v2 entities and v3 descriptors, v4 has one model
+com/kakao/actionbase/server/api/graph/v3/metadata/MetadataStatusTest.kt | carried | Enum of the status filter
+com.kakao.actionbase.server.StartUpWithSystemMutationModeSyncTest#* | removed | The server-wide mutation mode
+com.kakao.actionbase.server.StartUpWithSystemMutationModeAsyncTest#* | removed | The server-wide mutation mode
+com.kakao.actionbase.server.StartUpWithReadOnlyEnabledTest#* | removed | Read-only filter
+com.kakao.actionbase.server.StartUpWithReadOnlyDisabledTest#* | removed | Read-only filter
+com.kakao.actionbase.server.StartUpWithReadOnlyAndWarmUpEnabledTest#* | removed | Read-only filter and warm-up
+com.kakao.actionbase.server.StartUpWithWarmUpAndInvalidWalProducerTest#* | removed | Warm-up
+com.kakao.actionbase.server.api.graph.v3.ActionbaseQueryE2ETest$MultihopQuery#multihop scan+cache query via ActionbaseQuery | removed | Multi-step query and cache rows
+com.kakao.actionbase.server.api.graph.v3.ActionbaseQueryE2ETest$MultihopQuery#multihop with dimension cache filters non-whitelisted edges at write time | removed | Multi-step query and cache rows
+com.kakao.actionbase.server.api.graph.v3.ActionbaseQueryE2ETest$MultihopQuery#multihop dimension cache excludes me even with explicit permission predicate | removed | Multi-step query and cache rows
+com.kakao.actionbase.server.api.graph.v3.metadata.TableControllerTest$CacheTest#* | removed | Cache definitions
+com.kakao.actionbase.server.api.graph.v2.edge.V2EdgeStorageOpsSpec#storage_ops visibility gated by header | difference | The response has no storage operations, v4 has no mutation context
+com.kakao.actionbase.server.api.graph.v3.EdgeMutationStorageOpsSpec#storage_ops visibility gated by header | difference | The response has no storage operations, v4 has no mutation context
+com.kakao.actionbase.server.api.graph.v3.MutationContextOptInE2ETest#multi-edge mutation with header emits empty context | difference | The response has no context, v4 ignores AB-Include-Mutation-Context
+com.kakao.actionbase.server.api.graph.v3.MutationContextOptInE2ETest#edge mutation with header emits empty context | difference | The response has no context, v4 ignores AB-Include-Mutation-Context
+com.kakao.actionbase.server.api.graph.v3.MutationContextOptInE2ETest#V3 async edge mutation with header emits empty context | difference | The response has no context, v4 ignores AB-Include-Mutation-Context
+com.kakao.actionbase.server.api.graph.v3.MutationContextOptInE2ETest#header is case-insensitive | difference | The response has no context, v4 ignores AB-Include-Mutation-Context
+com.kakao.actionbase.server.api.graph.v3.MutationContextOptInE2ETest#V2 edge mutation with header emits empty context | difference | The response has no context, v4 ignores AB-Include-Mutation-Context
+com.kakao.actionbase.server.api.graph.v3.metadata.AliasControllerTest$StatusFilterTest#default status excludes inactive aliases | difference | v4 lists every definition with its active flag
+com.kakao.actionbase.server.api.graph.v3.metadata.AliasControllerTest$StatusFilterTest#status=ACTIVE excludes inactive aliases | difference | v4 lists every definition with its active flag
+com.kakao.actionbase.server.api.graph.v3.metadata.AliasControllerTest$ValidationTest#update alias with uppercase table name returns 400 | difference | v4 looks for the alias first and answers 404
+com.kakao.actionbase.server.api.graph.v3.metadata.AliasControllerTest$ValidationTest#invalid status value returns 400 | difference | v4 has no status filter and ignores unknown parameters
+com.kakao.actionbase.server.api.graph.v3.metadata.AliasControllerTest$ValidationTest#lowercase status value returns 400 | difference | v4 has no status filter and ignores unknown parameters
+com.kakao.actionbase.server.api.graph.v3.metadata.AliasControllerTest$ValidationTest#update alias with hyphenated table name returns 400 | difference | v4 looks for the alias first and answers 404
+com.kakao.actionbase.server.api.graph.v3.metadata.DatabaseControllerTest$ValidationTest#invalid status value returns 400 | difference | v4 has no status filter and ignores unknown parameters
+com.kakao.actionbase.server.api.graph.v3.metadata.DatabaseControllerTest$ValidationTest#lowercase status value returns 400 | difference | v4 has no status filter and ignores unknown parameters
+com.kakao.actionbase.server.api.graph.v3.metadata.DatabaseControllerTest$StatusFilterTest#default status excludes inactive databases | difference | v4 lists every definition with its active flag
+com.kakao.actionbase.server.api.graph.v3.metadata.DatabaseControllerTest$StatusFilterTest#status=ACTIVE excludes inactive databases | difference | v4 lists every definition with its active flag
+com.kakao.actionbase.server.api.graph.v3.metadata.TableControllerTest$StatusFilterTest#status=ACTIVE excludes inactive tables | difference | v4 lists every definition with its active flag
+com.kakao.actionbase.server.api.graph.v3.metadata.TableControllerTest$StatusFilterTest#default status excludes inactive tables | difference | v4 lists every definition with its active flag
+com.kakao.actionbase.server.api.graph.v3.metadata.TableControllerTest$ValidationTest#invalid status value returns 400 | difference | v4 has no status filter and ignores unknown parameters
+com.kakao.actionbase.server.api.graph.v3.metadata.TableControllerTest$ValidationTest#lowercase status value returns 400 | difference | v4 has no status filter and ignores unknown parameters
+com.kakao.actionbase.server.api.graph.v3.metadata.V3NameValidatorTest$FieldNameVariantsTest#validateAlias error message | difference | Same rejection, other words
+com.kakao.actionbase.server.api.graph.v3.metadata.V3NameValidatorTest$FieldNameVariantsTest#validateTable error message | difference | Same rejection, other words
+com.kakao.actionbase.server.api.graph.v3.metadata.V3NameValidatorTest$InvalidNamesTest#name starting with non-letter should fail | difference | Same rejection, other words
+com.kakao.actionbase.server.api.graph.v3.metadata.V3NameValidatorTest$InvalidNamesTest#name with invalid characters should fail | difference | Same rejection, other words

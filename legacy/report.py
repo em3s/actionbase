@@ -30,7 +30,9 @@ for path in glob.glob("v3/*/src/test/**/*.*", recursive=True):
     if rule and rule[1] in ("removed", "internal"):
         table[module][rule[1]] += count
         continue
-    module_of[name.rsplit(".", 1)[0].replace("/", ".")] = (module, rule)
+    package = os.path.dirname(name).replace("/", ".")
+    for owner in re.findall(r"^(?:public |abstract |open )*class (\w+)", text, re.M):
+        module_of[f"{package}.{owner}"] = (module, rule)
 
 unexplained, seen = [], collections.Counter()
 for name, status in sorted(runs.items()):

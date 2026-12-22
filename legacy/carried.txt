@@ -279,3 +279,6 @@ core/src/main/kotlin/com/kakao/actionbase/core/vertex/payload/VertexBulkMutation
 core/src/main/kotlin/com/kakao/actionbase/core/vertex/payload/VertexMutationResponse.kt
 core/src/main/kotlin/com/kakao/actionbase/core/vertex/payload/VertexPayload.kt
 core/src/main/kotlin/com/kakao/actionbase/core/vertex/Vertex.kt
+engine/src/main/kotlin/com/kakao/actionbase/engine/queue/QueuePayloads.kt
+server/src/main/kotlin/com/kakao/actionbase/server/api/graph/v3/metadata/MetadataStatus.kt
+server/src/main/kotlin/com/kakao/actionbase/server/configuration/HttpHeaderConstants.kt

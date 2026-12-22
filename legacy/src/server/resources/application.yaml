@@ -1,0 +1,8 @@
+actionbase:
+  role: all
+  storage:
+    type: memory
+  wal:
+    type: memory
+  cdc:
+    type: memory
