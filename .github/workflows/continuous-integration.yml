@@ -27,9 +27,12 @@ jobs:
             url: file:///tmp/actionbase
           - storage: redis
             tasks: :storage-redis:test :server:bootJar -Pstorage=redis
+          - storage: hbase
+            tasks: :storage-hbase:test :server:test :server:bootJar -Pstorage=hbase
     env:
       ACTIONBASE_STORAGE_TYPE: ${{ matrix.storage }}
       ACTIONBASE_STORAGE_OPTIONS_URL: ${{ matrix.url }}
+      ACTIONBASE_STORAGE_OPTIONS_COMPRESSION: GZ
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -42,9 +45,13 @@ jobs:
           docker run -d -p 9092:9092 apache/kafka:4.4.0
           docker run -d -p 18080:80 ghcr.io/s2-streamstore/s2 lite
         if: matrix.storage == 'memory'
+      - name: Start HBase
+        run: docker compose -f dev/hbase/compose.yml up -d
+        if: matrix.storage == 'hbase'
       - run: ./gradlew ${{ matrix.tasks }}
       - name: Check that HBase and Hadoop stay out
         run: '! unzip -l server/build/libs/server-*-SNAPSHOT.jar | grep -iE "hbase|hadoop"'
+        if: matrix.storage != 'hbase'
 
   cli:
     name: CLI

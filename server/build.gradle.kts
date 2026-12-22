@@ -3,10 +3,6 @@ plugins {
     alias(libs.plugins.spring.boot)
 }
 
-tasks.test {
-    systemProperty("storage", providers.gradleProperty("storage").getOrElse("memory"))
-}
-
 dependencies {
     implementation(platform(libs.spring.boot.bom))
     implementation(project(":engine"))
@@ -27,5 +23,6 @@ dependencies {
 
 tasks.test {
     inputs.dir("$rootDir/website/src/content/docs")
+    systemProperty("storage", providers.gradleProperty("storage").getOrElse("memory"))
     systemProperties(providers.systemPropertiesPrefixedBy("actionbase.").get())
 }
