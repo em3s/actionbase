@@ -583,8 +583,7 @@ a:hover {
 .term-body {
   padding: 16px;
   height: 294px;
-  overflow: hidden;
-  user-select: none;
+  overflow: auto;
   font-family: var(--font-mono);
   font-size: 12.5px;
   line-height: 1.35;
@@ -917,6 +916,8 @@ a:hover {
   background: var(--term-bg);
 }
 .code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   margin: 0;
   flex: 1;
   min-width: 0;
@@ -1025,15 +1026,9 @@ a:hover {
   .term-fill {
     position: relative;
   }
-  .term-fill [data-console] {
+  .term-fill .term {
     position: absolute;
     inset: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  .term-fill .term {
-    flex: 1 1 0;
-    min-height: 0;
     display: flex;
     flex-direction: column;
   }
@@ -1083,7 +1078,6 @@ a:hover {
   .demo-panels > *,
   .console,
   .term-fill,
-  .term-fill [data-console],
   .term {
     width: 100%;
     min-width: 0;

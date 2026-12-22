@@ -160,6 +160,7 @@ export default defineConfig({
       plugins: [
         starlightLinksValidator({
           errorOnFallbackPages: false,
+          exclude: [base],
         }),
         starlightLlmsTxt({
           exclude: ['404', 'api-references/**'],
