@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for your interest in Actionbase. Any form of participation—using the project, asking questions, reporting issues, improving documentation, or contributing code—is appreciated.
+Thank you for your interest in Actionbase. You can help by using the project, asking questions, reporting issues, improving the documentation or contributing code.
 
 ## Getting started
 
@@ -10,7 +10,7 @@ New to open source? Look for issues labeled **[good first issue](https://github.
 
 ### Prerequisites
 
-- Java 17+
+- Java 25. Gradle downloads the Java 8 that `codec` needs
 - IntelliJ IDEA (Community or Ultimate)
 
 ### Setup
@@ -40,15 +40,15 @@ Run before committing:
 ./gradlew spotlessApply
 ```
 
-This formats Kotlin/Java code according to project style.
+This formats Kotlin code according to project style.
 
 ### Run
 
 ```bash
-./gradlew :server:bootRun
+./gradlew :server:bootRun --args='--actionbase.storage.type=memory'
 ```
 
-Server starts at `http://localhost:8080`.
+The server starts at `http://localhost:8080` and keeps its data in memory. For other storage, add its module with `-Pstorage=slatedb` and pass its [settings](https://kakao.github.io/actionbase/design/storage-backends/#configure).
 
 ### Test
 
@@ -57,15 +57,16 @@ Server starts at `http://localhost:8080`.
 ./gradlew test
 
 # Specific module
-./gradlew :core:test
+./gradlew :codec:test
 ./gradlew :engine:test
 ./gradlew :server:test
 ```
 
 ## Testing
 
-One rule for now: **if your test is data-driven, use `@ObjectSource`.** Other
-test shapes are left open. See [TESTING.md](TESTING.md).
+Few tests, each with one rule, written as given, when and then in YAML. If you
+change the API, change the [API References](website/src/content/docs/api-references)
+too: their examples run as tests. See [TESTING.md](TESTING.md).
 
 ## PR workflow
 

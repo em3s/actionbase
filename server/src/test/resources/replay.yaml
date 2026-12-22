@@ -1,0 +1,68 @@
+- name: replaying the WAL of every kind in order gives the same bytes
+  given:
+    - collection: likes
+      operations:
+        - {op: insert, edge: {version: 1, source: alice, target: phone, properties: {price: 10, memo: new, meta: {color: red, ratio: 1.5}}}}
+        - {op: insert, edge: {version: 2, source: alice, target: book, properties: {price: 20}}}
+    - collection: likes
+      operations:
+        - {op: update, edge: {version: 3, source: alice, target: phone, properties: {price: 12, memo: null}}}
+        - {op: delete, edge: {version: 4, source: alice, target: book}}
+    - collection: purchases
+      operations:
+        - {op: insert, edge: {version: 5, id: 1, source: alice, target: phone, properties: {price: 10}}}
+        - {op: insert, edge: {version: 6, id: 2, source: alice, target: book, properties: {price: 20}}}
+    - collection: purchases
+      operations:
+        - {op: update, edge: {version: 7, id: 1, target: case}}
+        - {op: delete, edge: {version: 8, id: 2}}
+    - collection: users
+      operations:
+        - {op: insert, vertex: {version: 9, id: alice, properties: {memo: hello, meta: [1, 2]}}}
+        - {op: insert, vertex: {version: 10, id: bob}}
+    - collection: users
+      operations:
+        - {op: update, vertex: {version: 11, id: alice, properties: {memo: hi}}}
+        - {op: delete, vertex: {version: 12, id: bob}}
+    - collection: views
+      operations:
+        - {op: insert, edge: {version: 13, source: alice, target: phone, properties: {price: 10}}}
+        - {op: insert, edge: {version: 14, source: alice, target: book, properties: {price: 20}}}
+    - collection: views
+      operations:
+        - {op: delete, edge: {version: 15, source: alice, target: book, properties: {price: 20}}}
+    - collection: events
+      send: [liked phone, liked book, bought phone]
+    - collection: events
+      commit: 0
+  when: {logs: [wal]}
+  then: 19
+
+- name: edges, multi edges and vertices come out the same from the WAL or the CDC, even shuffled and sent twice
+  given:
+    - collection: likes
+      operations:
+        - {op: insert, edge: {version: 1, source: alice, target: phone, properties: {price: 10, memo: new, meta: {color: red, ratio: 1.5}}}}
+        - {op: insert, edge: {version: 2, source: alice, target: book, properties: {price: 20}}}
+    - collection: likes
+      operations:
+        - {op: update, edge: {version: 3, source: alice, target: phone, properties: {price: 12, memo: null}}}
+        - {op: delete, edge: {version: 4, source: alice, target: book}}
+    - collection: purchases
+      operations:
+        - {op: insert, edge: {version: 5, id: 1, source: alice, target: phone, properties: {price: 10}}}
+        - {op: insert, edge: {version: 6, id: 2, source: alice, target: book, properties: {price: 20}}}
+    - collection: purchases
+      operations:
+        - {op: update, edge: {version: 7, id: 1, target: case}}
+        - {op: delete, edge: {version: 8, id: 2}}
+    - collection: users
+      operations:
+        - {op: insert, vertex: {version: 9, id: alice, properties: {memo: hello, meta: [1, 2]}}}
+        - {op: insert, vertex: {version: 10, id: bob}}
+    - collection: users
+      operations:
+        - {op: update, vertex: {version: 11, id: alice, properties: {memo: hi}}}
+        - {op: delete, vertex: {version: 12, id: bob}}
+  when: {logs: [wal, cdc], shuffled: true}
+  then: 12

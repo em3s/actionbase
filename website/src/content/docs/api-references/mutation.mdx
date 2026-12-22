@@ -1,499 +1,258 @@
 ---
-title: Mutation API Reference
-description: Edge mutation API reference
+title: Mutation API
+description: Write edges and vertices
 sidebar:
   order: 2
-tableOfContents:
-  maxHeadingLevel: 2
 ---
 
-import { Aside } from '@astrojs/starlight/components';
+This page continues from [Metadata](/api-references/metadata/). For the ideas behind it, see [Mutation](/design/mutation/).
 
-<Aside type="caution">
-  Authentication is not enforced. See [API References](/api-references/#authentication).
-</Aside>
+| Endpoint                                                                         | What it does                       |
+| -------------------------------------------------------------------------------- | ---------------------------------- |
+| `POST /v4/databases/{database}/collections/{collection}/edges`                   | Insert, update and delete edges    |
+| `POST /v4/databases/{database}/collections/{collection}/vertices`                | Insert, update and delete vertices |
+| `DELETE /v4/databases/{database}/collections/{collection}/indexes/{index}/edges` | Delete a range of immutable edges  |
 
-Edge mutation API. See [Mutation](/design/mutation/) for conceptual background.
+`{collection}` can be an alias.
 
-## 1. Edge Mutation
+## Insert
 
-Mutate edges between source nodes and target nodes.
-
-### Endpoint
-
-```
-POST /graph/v3/databases/{database}/tables/{table}/edges
-```
-
-### Parameters
-
-| Location | Parameter     | Required                 | Description                                  |
-| -------- | ------------- | ------------------------ | -------------------------------------------- |
-| Header   | Authorization | Optional                 | Authentication key (reserved for future use) |
-| Path     | database      | Required                 | Target database name                         |
-| Path     | table         | Required                 | Target table name                            |
-| Query    | lock          | Optional (default: true) | Whether to acquire lock during mutation      |
-| Body     | mutations     | Required                 | List of mutation items                       |
-
-### Request Body
-
-[EdgeBulkMutationRequest](#edgebulkmutationrequest) - Payload containing mutation items
-
-### Response Type
-
-[EdgeMutationResponse](#edgemutationresponse) - Payload containing mutation results
-
-### Request Example
-
-| Parameter     | Value         |
-| ------------- | ------------- |
-| Authorization | YOUR_API_KEY  |
-| database      | your_database |
-| table         | your_table    |
-| lock          | true          |
+alice likes a phone and a book. bob likes the phone too.
 
 ```bash
-# POST /graph/v3/databases/your_database/tables/your_table/edges
-curl -X POST \
-    "http://ab.example.com/graph/v3/databases/your_database/tables/your_table/edges?lock=true" \
-    -H "Authorization: YOUR_API_KEY" \
-    -H "Content-Type: application/json" \
-    -d '{
-      "mutations": [
-        {
-          "type": "INSERT",
-          "edge": {
-            "version": 1,
-            "source": "source1",
-            "target": "target1",
-            "properties": {
-              "weight": 0.8,
-              "type": "FOLLOWS"
-            }
-          }
-        }
-      ]
-    }'
+curl --json '{
+  "operations": [
+    {"op": "insert", "edge": {"version": 100, "source": "alice", "target": "phone", "properties": {"created_at": 100, "price": 10}}},
+    {"op": "insert", "edge": {"version": 110, "source": "alice", "target": "book", "properties": {"created_at": 110}}},
+    {"op": "insert", "edge": {"version": 120, "source": "bob", "target": "phone", "properties": {"created_at": 120, "price": 10}}}
+  ]
+}' http://localhost:8080/v4/databases/shop/collections/likes/edges
 ```
 
-### Response Example
+```http
+HTTP/1.1 200 OK
 
-```json
 {
   "results": [
-    {
-      "source": "source1",
-      "target": "target1",
-      "status": "CREATED",
-      "count": 1
-    }
+    {"status": "created", "source": "alice", "target": "phone"},
+    {"status": "created", "source": "alice", "target": "book"},
+    {"status": "created", "source": "bob", "target": "phone"}
   ]
 }
 ```
 
-## 2. Edge Mutation (Sync)
+| Operation | What it does                                                                           |
+| --------- | -------------------------------------------------------------------------------------- |
+| `insert`  | Writes the whole edge. A property you leave out becomes `null`.                        |
+| `update`  | Changes only the properties you send. A `null` clears one. It does not create an edge. |
+| `delete`  | Removes the edge. Only the key and `version` matter, except for an immutable edge.     |
 
-Mutate edges synchronously. This endpoint waits for the mutation to complete before returning a response.
+The whole request is checked first. If one operation is wrong, the answer is `400` and nothing is written.
 
-### Endpoint
+### Results
 
-```
-POST /graph/v3/databases/{database}/tables/{table}/edges/sync
-```
+There is one result per operation, in the same order.
 
-### Parameters
+| Status    | Meaning                                                                                           |
+| --------- | ------------------------------------------------------------------------------------------------- |
+| `created` | The edge was not there. Now it is.                                                                |
+| `updated` | The edge changed.                                                                                 |
+| `deleted` | The edge was there. Now it is not.                                                                |
+| `idle`    | Nothing to see changed. The write was a repeat, or came too late.                                 |
+| `queued`  | The write is only in the WAL. See [Mode](#mode-and-lock).                                         |
+| `error`   | This write failed, or waited 5 seconds for a lock. `error` says why. Other items may have worked. |
 
-| Location | Parameter     | Required                 | Description                                  |
-| -------- | ------------- | ------------------------ | -------------------------------------------- |
-| Header   | Authorization | Optional                 | Authentication key (reserved for future use) |
-| Path     | database      | Required                 | Target database name                         |
-| Path     | table         | Required                 | Target table name                            |
-| Query    | lock          | Optional (default: true) | Whether to acquire lock during mutation      |
-| Body     | mutations     | Required                 | List of mutation items                       |
+The HTTP status is `200` even when an item has `error`, so check each result. It is safe to send a failed write again with the same `version`.
 
-### Request Body
+## Version
 
-[EdgeBulkMutationRequest](#edgebulkmutationrequest) - Payload containing mutation items
-
-### Response Type
-
-[EdgeMutationResponse](#edgemutationresponse) - Payload containing mutation results
-
-### Request Example
-
-| Parameter     | Value         |
-| ------------- | ------------- |
-| Authorization | YOUR_API_KEY  |
-| database      | your_database |
-| table         | your_table    |
-| lock          | true          |
+`version` orders the writes to one edge. The largest one wins, no matter which arrives first. Use the time of the action in milliseconds. Here an old unlike arrives late and changes nothing.
 
 ```bash
-# POST /graph/v3/databases/your_database/tables/your_table/edges/sync
-curl -X POST \
-    "http://ab.example.com/graph/v3/databases/your_database/tables/your_table/edges/sync?lock=true" \
-    -H "Authorization: YOUR_API_KEY" \
-    -H "Content-Type: application/json" \
-    -d '{
-      "mutations": [
-        {
-          "type": "UPDATE",
-          "edge": {
-            "version": 2,
-            "source": "source1",
-            "target": "target1",
-            "properties": {
-              "weight": 0.9,
-              "type": "FOLLOWS"
-            }
-          }
-        }
-      ]
-    }'
+curl --json '{
+  "operations": [
+    {"op": "delete", "edge": {"version": 90, "source": "alice", "target": "phone"}}
+  ]
+}' http://localhost:8080/v4/databases/shop/collections/likes/edges
 ```
 
-### Response Example
+```http
+HTTP/1.1 200 OK
 
-```json
+{
+  "results": [{"status": "idle", "source": "alice", "target": "phone"}]
+}
+```
+
+## Update
+
+`wishes` is an alias of `likes`.
+
+```bash
+curl --json '{
+  "operations": [
+    {"op": "update", "edge": {"version": 130, "source": "alice", "target": "phone", "properties": {"price": 9}}}
+  ]
+}' http://localhost:8080/v4/databases/shop/collections/wishes/edges
+```
+
+```http
+HTTP/1.1 200 OK
+
+{
+  "results": [{"status": "updated", "source": "alice", "target": "phone"}]
+}
+```
+
+## Multi edge
+
+Give each edge an `id`. alice orders two phones, one at a time. To update or delete, `id` and `version` are enough.
+
+```bash
+curl --json '{
+  "operations": [
+    {"op": "insert", "edge": {"version": 200, "id": 1, "source": "alice", "target": "phone", "properties": {"created_at": 200}}},
+    {"op": "insert", "edge": {"version": 210, "id": 2, "source": "alice", "target": "phone", "properties": {"created_at": 210}}},
+    {"op": "insert", "edge": {"version": 220, "id": 3, "source": "bob", "target": "book", "properties": {"created_at": 220}}},
+    {"op": "delete", "edge": {"version": 230, "id": 3}}
+  ]
+}' http://localhost:8080/v4/databases/shop/collections/orders/edges
+```
+
+```http
+HTTP/1.1 200 OK
+
 {
   "results": [
-    {
-      "source": "source1",
-      "target": "target1",
-      "status": "UPDATED",
-      "count": 1
-    }
+    {"status": "created", "id": 1},
+    {"status": "created", "id": 2},
+    {"status": "created", "id": 3},
+    {"status": "deleted", "id": 3}
   ]
 }
 ```
 
-## 3. Multi-Edge Mutation
+## Vertex
 
-Mutate multi-edges identified by edge IDs.
-
-### Endpoint
-
-```
-POST /graph/v3/databases/{database}/tables/{table}/multi-edges
-```
-
-### Parameters
-
-| Location | Parameter     | Required                 | Description                                  |
-| -------- | ------------- | ------------------------ | -------------------------------------------- |
-| Header   | Authorization | Optional                 | Authentication key (reserved for future use) |
-| Path     | database      | Required                 | Target database name                         |
-| Path     | table         | Required                 | Target table name                            |
-| Query    | lock          | Optional (default: true) | Whether to acquire lock during mutation      |
-| Body     | mutations     | Required                 | List of mutation items                       |
-
-### Request Body
-
-[MultiEdgeBulkMutationRequest](#multiedgebulkmutationrequest) - Payload containing mutation items
-
-### Response Type
-
-[MultiEdgeMutationResponse](#multiedgemutationresponse) - Payload containing mutation results
-
-### Request Example
-
-| Parameter     | Value         |
-| ------------- | ------------- |
-| Authorization | YOUR_API_KEY  |
-| database      | your_database |
-| table         | your_table    |
-| lock          | true          |
+Use `vertex` in place of `edge`, with an `id`. Insert, update and delete work the same way.
 
 ```bash
-# POST /graph/v3/databases/your_database/tables/your_table/multi-edges
-curl -X POST \
-    "http://ab.example.com/graph/v3/databases/your_database/tables/your_table/multi-edges?lock=true" \
-    -H "Authorization: YOUR_API_KEY" \
-    -H "Content-Type: application/json" \
-    -d '{
-      "mutations": [
-        {
-          "type": "INSERT",
-          "edge": {
-            "version": 1,
-            "id": "edge1",
-            "source": "source1",
-            "target": "target1",
-            "properties": {
-              "weight": 0.8,
-              "type": "FOLLOWS"
-            }
-          }
-        }
-      ]
-    }'
+curl --json '{
+  "operations": [
+    {"op": "insert", "vertex": {"version": 100, "id": "alice", "properties": {"name": "Alice"}}},
+    {"op": "insert", "vertex": {"version": 100, "id": "bob", "properties": {"name": "Bob"}}},
+    {"op": "update", "vertex": {"version": 110, "id": "bob", "properties": {"name": "Bobby"}}},
+    {"op": "insert", "vertex": {"version": 100, "id": "carol", "properties": {"name": "Carol"}}},
+    {"op": "delete", "vertex": {"version": 110, "id": "carol"}}
+  ]
+}' http://localhost:8080/v4/databases/shop/collections/members/vertices
 ```
 
-### Response Example
+```http
+HTTP/1.1 200 OK
 
-```json
 {
   "results": [
-    {
-      "id": "edge1",
-      "status": "CREATED",
-      "count": 1
-    }
+    {"status": "created", "id": "alice"},
+    {"status": "created", "id": "bob"},
+    {"status": "updated", "id": "bob"},
+    {"status": "created", "id": "carol"},
+    {"status": "deleted", "id": "carol"}
   ]
 }
 ```
 
-## 4. Multi-Edge Mutation (Sync)
+## Immutable edge
 
-Mutate multi-edges synchronously. This endpoint waits for the mutation to complete before returning a response.
-
-### Endpoint
-
-```
-POST /graph/v3/databases/{database}/tables/{table}/multi-edges/sync
-```
-
-### Parameters
-
-| Location | Parameter     | Required                 | Description                                  |
-| -------- | ------------- | ------------------------ | -------------------------------------------- |
-| Header   | Authorization | Optional                 | Authentication key (reserved for future use) |
-| Path     | database      | Required                 | Target database name                         |
-| Path     | table         | Required                 | Target table name                            |
-| Query    | lock          | Optional (default: true) | Whether to acquire lock during mutation      |
-| Body     | mutations     | Required                 | List of mutation items                       |
-
-### Request Body
-
-[MultiEdgeBulkMutationRequest](#multiedgebulkmutationrequest) - Payload containing mutation items
-
-### Response Type
-
-[MultiEdgeMutationResponse](#multiedgemutationresponse) - Payload containing mutation results
-
-### Request Example
-
-| Parameter     | Value         |
-| ------------- | ------------- |
-| Authorization | YOUR_API_KEY  |
-| database      | your_database |
-| table         | your_table    |
-| lock          | true          |
+An insert appends a row without reading first. That makes it fast, but the server cannot know that an edge is already there: the status is always `created`. The same edge with another index value becomes one more row. Here alice views the phone twice.
 
 ```bash
-# POST /graph/v3/databases/your_database/tables/your_table/multi-edges/sync
-curl -X POST \
-    "http://ab.example.com/graph/v3/databases/your_database/tables/your_table/multi-edges/sync?lock=true" \
-    -H "Authorization: YOUR_API_KEY" \
-    -H "Content-Type: application/json" \
-    -d '{
-      "mutations": [
-        {
-          "type": "DELETE",
-          "edge": {
-            "version": 3,
-            "id": "edge1",
-            "source": "source1",
-            "target": "target1",
-            "properties": {}
-          }
-        }
-      ]
-    }'
+curl --json '{
+  "operations": [
+    {"op": "insert", "edge": {"version": 300, "source": "alice", "target": "phone", "properties": {"created_at": 300}}},
+    {"op": "insert", "edge": {"version": 310, "source": "alice", "target": "phone", "properties": {"created_at": 310}}},
+    {"op": "insert", "edge": {"version": 320, "source": "alice", "target": "book", "properties": {"created_at": 320}}},
+    {"op": "insert", "edge": {"version": 330, "source": "alice", "target": "cup", "properties": {"created_at": 330}}}
+  ]
+}' http://localhost:8080/v4/databases/shop/collections/views/edges
 ```
 
-### Response Example
+```http
+HTTP/1.1 200 OK
 
-```json
 {
   "results": [
-    {
-      "id": "edge1",
-      "status": "DELETED",
-      "count": 1
-    }
+    {"status": "created", "source": "alice", "target": "phone"},
+    {"status": "created", "source": "alice", "target": "phone"},
+    {"status": "created", "source": "alice", "target": "book"},
+    {"status": "created", "source": "alice", "target": "cup"}
   ]
 }
 ```
 
-## 5. Scan-Delete (Immutable Edge Tables)
-
-Scan an index range on an [immutable edge table](/design/schema/#immutable-edge-tables-type-immutable_indexed-v3-immutable_edge) and delete the matched rows, returning the count deleted. Used for eviction and retention.
-
-Rejected with `400` on non-immutable tables. `limit` is required and capped at 1000; one call deletes at most one page, so loop until the returned count is below `limit` to drain a larger range.
-
-### Endpoint
-
-```
-DELETE /graph/v3/databases/{database}/tables/{table}/edges/scan/{index}
-```
-
-### Parameters
-
-| Location | Parameter     | Required | Description                                         |
-| -------- | ------------- | -------- | --------------------------------------------------- |
-| Header   | Authorization | Optional | Authentication key (reserved for future use)        |
-| Path     | database      | Required | Target database name                                |
-| Path     | table         | Required | Target table name (must be an immutable edge table) |
-| Path     | index         | Required | Index to scan                                       |
-| Query    | start         | Required | Source node to scan from                            |
-| Query    | direction     | Required | Scan direction (OUT, IN)                            |
-| Query    | limit         | Required | Max rows to delete in this call (maximum 1000)      |
-| Query    | ranges        | Optional | Index range predicate (e.g., `seq:lte:1001`)        |
-
-### Response Type
-
-[EdgeScanDeleteResponse](#edgescandeleteresponse) - The count deleted
-
-### Request Example
-
-| Parameter     | Value         |
-| ------------- | ------------- |
-| Authorization | YOUR_API_KEY  |
-| database      | your_database |
-| table         | your_table    |
-| index         | seq_asc       |
+There is no `update`. A `delete` must give every property of the index, and removes just that row. The status is always `deleted`.
 
 ```bash
-# DELETE /graph/v3/databases/your_database/tables/your_table/edges/scan/seq_asc
-curl -X DELETE \
-    "http://ab.example.com/graph/v3/databases/your_database/tables/your_table/edges/scan/seq_asc?start=1&direction=OUT&limit=100&ranges=seq:lte:1001" \
-    -H "Authorization: YOUR_API_KEY"
+curl --json '{
+  "operations": [
+    {"op": "delete", "edge": {"version": 340, "source": "alice", "target": "cup", "properties": {"created_at": 330}}}
+  ]
+}' http://localhost:8080/v4/databases/shop/collections/views/edges
 ```
 
-### Response Example
+```http
+HTTP/1.1 200 OK
 
-```json
 {
-  "database": "your_database",
-  "table": "your_table",
-  "index": "seq_asc",
-  "deleted": 2
+  "results": [{"status": "deleted", "source": "alice", "target": "cup"}]
 }
 ```
 
-## Event Types
+### Delete a range
 
-The `type` field in mutation items specifies the operation to perform:
+Remove old rows from the start of a scan. It takes `source` or `target`, `range` and `limit` as [Scan](/api-references/query/#scan) does.
 
-| Type     | Description                                                     |
-| -------- | --------------------------------------------------------------- |
-| `INSERT` | Create a new edge or update an existing edge with a new version |
-| `UPDATE` | Update properties of an existing edge                           |
-| `DELETE` | Delete an edge (marks it as deleted)                            |
+```bash
+curl -X DELETE 'http://localhost:8080/v4/databases/shop/collections/views/indexes/recent/edges?source=alice&range=created_at:lte:300'
+```
 
-Immutable edge tables accept `INSERT` only; `UPDATE` and `DELETE` are rejected with `400`. Rows are removed via [scan-delete](#5-scan-delete-immutable-edge-tables) instead.
+```http
+HTTP/1.1 200 OK
 
-## Lock Parameter
-
-The `lock` parameter controls whether to acquire a lock during mutation:
-
-- **true (default)**: Acquires a lock to prevent concurrent modifications. Ensures data consistency but may have higher latency.
-- **false**: Skips locking. Faster but may lead to race conditions if multiple mutations target the same edge simultaneously.
-
-**Note:** It is recommended to use `lock=true` in production environments to ensure data consistency.
-
-## Data Model
-
-### EdgeBulkMutationRequest
-
-Edge mutation request payload.
-
-```kotlin
-data class EdgeBulkMutationRequest(
-  val mutations: List<MutationItem>, // List of mutation items
-) {
-  data class MutationItem(
-    val type: EventType,        // Event type (INSERT, UPDATE, DELETE)
-    val edge: Edge,             // Edge data
-  )
+{
+  "deleted": 1
 }
 ```
 
-### MultiEdgeBulkMutationRequest
+One call deletes at most `limit` rows (default 25, up to 1000). Call again until `deleted` is smaller than `limit`.
 
-Multi-edge mutation request payload.
+## Mode and lock
 
-```kotlin
-data class MultiEdgeBulkMutationRequest(
-  val mutations: List<MutationItem>, // List of mutation items
-) {
-  data class MutationItem(
-    val type: EventType,        // Event type (INSERT, UPDATE, DELETE)
-    val edge: MultiEdge,        // Multi-edge data
-  )
+Both are query parameters of the two `POST` endpoints.
+
+| Parameter | Value            | Meaning                                                                                       |
+| --------- | ---------------- | --------------------------------------------------------------------------------------------- |
+| `mode`    | `sync`           | Write to the WAL if there is one, then to storage, then answer                                |
+|           | `async`          | Put it in the async queue and answer `queued`. Your consumer applies it later                 |
+| `lock`    | `true` (default) | One write at a time per edge or vertex                                                        |
+|           | `false`          | No lock. Use it only if you never write the same key at the same time, or counts can go wrong |
+
+If you leave out `mode`, the collection's `mode` is used. `lock` has no effect on immutable edges, which never lock.
+
+`async` needs a [WAL or an async queue](/operations/wal-cdc/#apply-async-writes). This server has none:
+
+```bash
+curl --json '{
+  "operations": [
+    {"op": "insert", "edge": {"version": 140, "source": "bob", "target": "book", "properties": {"created_at": 140}}}
+  ]
+}' 'http://localhost:8080/v4/databases/shop/collections/likes/edges?mode=async'
+```
+
+```http
+HTTP/1.1 400 Bad Request
+
+{
+  "error": {"code": "bad_request", "message": "Async mode needs a WAL or an async queue, and this server has none"}
 }
-```
-
-### EdgeMutationResponse
-
-Edge mutation response payload.
-
-```kotlin
-data class EdgeMutationResponse(
-  val results: List<Item>,      // List of mutation results
-) {
-  data class Item(
-    val source: Any,            // Source node ID
-    val target: Any,            // Target node ID
-    val status: String,         // Mutation status (e.g., CREATED, UPDATED, DELETED)
-    val count: Int,             // Number of edges affected
-  )
-}
-```
-
-### MultiEdgeMutationResponse
-
-Multi-edge mutation response payload.
-
-```kotlin
-data class MultiEdgeMutationResponse(
-  val results: List<Item>,      // List of mutation results
-) {
-  data class Item(
-    val id: Any,               // Edge ID
-    val status: String,         // Mutation status (e.g., CREATED, UPDATED, DELETED)
-    val count: Int,             // Number of edges affected
-  )
-}
-```
-
-### Edge
-
-Individual edge information for mutation.
-
-```kotlin
-data class Edge(
-  val version: Long,                 // Edge version
-  val source: Any,                   // Source node ID
-  val target: Any,                   // Target node ID
-  val properties: Map<String, Any?>, // Edge properties
-)
-```
-
-### MultiEdge
-
-Individual multi-edge information for mutation.
-
-```kotlin
-data class MultiEdge(
-  val version: Long,                 // Edge version
-  val id: Any,                       // Edge ID
-  val source: Any? = null,           // Source node ID (optional)
-  val target: Any? = null,           // Target node ID (optional)
-  val properties: Map<String, Any?>,  // Edge properties
-)
-```
-
-### EdgeScanDeleteResponse
-
-Scan-delete response payload.
-
-```kotlin
-data class EdgeScanDeleteResponse(
-  val database: String,  // Target database name
-  val table: String,     // Target table name
-  val index: String,     // Index that was scanned
-  val deleted: Int,      // Rows deleted by this call (at most `limit`)
-)
 ```

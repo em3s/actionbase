@@ -1,4 +1,4 @@
-- name: multi edge는 같은 두 사람 사이에도 id마다 따로 남는다
+- name: multi edges between the same two ends are kept apart by id
   given:
     - post: collections/orders/edges
       body:
@@ -15,7 +15,7 @@
     collections/orders/indexes/recent/edges?target=phone: {edges: [{id: 2, source: alice}, {id: 1, source: alice}]}
     collections/orders/edges/count?source=alice: {counts: [{count: 2}]}
 
-- name: multi edge는 양 끝을 바꾸면 옛 끝에서 사라진다
+- name: a multi edge that moves leaves its old ends
   given:
     - {post: collections/orders/edges, body: {operations: [{op: insert, edge: {version: 1, id: 1, source: alice, target: phone}}]}}
   when: {post: collections/orders/edges, body: {operations: [{op: update, edge: {version: 2, id: 1, source: bob}}]}}
@@ -25,7 +25,7 @@
     collections/orders/indexes/recent/edges?source=alice: {edges: []}
     collections/orders/indexes/recent/edges?source=bob: {edges: [{id: 1, target: phone}]}
 
-- name: vertex는 edge 없이 혼자 산다
+- name: a vertex lives without edges
   given:
     - {post: collections/users/vertices, body: {operations: [{op: insert, vertex: {version: 1, id: alice, properties: {age: 30, city: seoul}}}]}}
   when: {post: collections/users/vertices, body: {operations: [{op: update, vertex: {version: 2, id: alice, properties: {age: 31}}}]}}
@@ -33,7 +33,7 @@
     reply: {results: [{status: updated, id: alice}]}
     collections/users/vertices?ids=alice,bob: {vertices: [{version: 2, id: alice, properties: {age: 31, city: seoul}}]}
 
-- name: immutable edge는 다른 색인 값으로 다시 넣으면 하나 더 남는다
+- name: an immutable edge inserted with another index value is one more edge
   given:
     - {post: collections/views/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone, properties: {at: 10}}}]}}
   when: {post: collections/views/edges, body: {operations: [{op: insert, edge: {version: 2, source: alice, target: phone, properties: {at: 20}}}]}}
@@ -41,7 +41,7 @@
     reply: {results: [{status: created}]}
     collections/views/indexes/at/edges?source=alice: {edges: [{properties: {at: 10}}, {properties: {at: 20}}]}
 
-- name: immutable edge는 색인 범위로 지운다
+- name: immutable edges are deleted by index range
   given:
     - {post: collections/views/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone, properties: {at: 10}}}, {op: insert, edge: {version: 2, source: alice, target: cup, properties: {at: 20}}}]}}
   when: {delete: "collections/views/indexes/at/edges?source=alice&range=at:lte:10"}
@@ -49,7 +49,7 @@
     reply: {deleted: 1}
     collections/views/indexes/at/edges?source=alice: {edges: [{target: cup}]}
 
-- name: queue는 순서대로 읽고 commit하면 지워진다
+- name: a queue is read in order and commit removes messages
   given:
     - {post: queues/mails/messages, body: {messages: [{key: alice, seq: 2, value: second}, {key: alice, seq: 1, value: {text: first}}, {key: bob, seq: 3, value: 3}]}}
   when: {get: "queues/mails/partitions/0/messages?limit=2"}
@@ -57,7 +57,7 @@
     reply: {messages: [{seq: 1, value: {text: first}}, {seq: 2, value: second}], next: 2}
     queues/mails/partitions/0/messages?after=2: {messages: [{seq: 3, value: 3}], next: 3}
 
-- name: commit은 준 seq까지만 지운다
+- name: commit removes messages up to the given seq
   given:
     - {post: queues/mails/messages, body: {messages: [{key: alice, seq: 1, value: a}, {key: alice, seq: 2, value: b}, {key: alice, seq: 3, value: c}]}}
   when: {delete: "queues/mails/partitions/0/messages?until=2"}

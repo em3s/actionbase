@@ -1,59 +1,64 @@
-- name: 쓴 값을 읽고 없는 키는 빠진다
+- name: get returns what was written and leaves out missing keys
   given: [{put: {phone: "10", book: "20"}}]
   when: {get: [phone, cup]}
   then: {phone: "10"}
 
-- name: 나중에 쓴 값이 남는다
+- name: the last value written stays
   given: [{put: {phone: "10"}}, {put: {phone: "12"}}]
   when: {get: [phone]}
   then: {phone: "12"}
 
-- name: 쓰기와 삭제를 한 번에 보낼 수 있다
+- name: one write can put and delete
   given: [{put: {phone: "10"}}, {put: {book: "20"}, delete: phone}]
   when: {get: [phone, book]}
   then: {book: "20"}
 
-- name: 스캔은 키 순서대로 끝 키 앞까지 읽는다
-  given: [{put: {c: "3", a: "1", d: "4", b: "2"}}]
-  when: {scan: {start: a, stop: d}}
-  then: {a: "1", b: "2", c: "3"}
+- name: an empty write succeeds
+  given: []
+  when: {put: {}}
+  then: written
 
-- name: 스캔은 limit만큼만 읽는다
-  given: [{put: {a: "1", b: "2", c: "3"}}]
-  when: {scan: {start: a, stop: z, limit: 2}}
-  then: {a: "1", b: "2"}
+- name: scan returns keys with the same first four bytes in order, up to the stop key
+  given: [{put: {like-c: "3", like-a: "1", like-d: "4", like-b: "2"}}]
+  when: {scan: {start: like-a, stop: like-d}}
+  then: {like-a: "1", like-b: "2", like-c: "3"}
 
-- name: 시작이 끝보다 크거나 같은 스캔은 비어 있다
-  given: [{put: {a: "1"}}]
-  when: {scan: {start: b, stop: a}}
+- name: scan stops at the limit
+  given: [{put: {like-a: "1", like-b: "2", like-c: "3"}}]
+  when: {scan: {start: like-a, stop: like-z, limit: 2}}
+  then: {like-a: "1", like-b: "2"}
+
+- name: scan is empty when start is not before stop
+  given: [{put: {like-a: "1"}}]
+  when: {scan: {start: like-b, stop: like-a}}
   then: {}
 
-- name: 개수는 더하고 뺀 만큼 바뀐다
+- name: a counter follows its increments and decrements
   given: [{increment: {likes: 3}}, {increment: {likes: -1}}]
   when: {count: likes}
   then: 2
 
-- name: 동시에 더해도 개수를 잃지 않는다
+- name: concurrent increments are not lost
   given: [{increment: {likes: 1}, atOnce: 50}]
   when: {count: likes}
   then: 50
 
-- name: 이미 있으면 새로 넣지 않는다
+- name: putIfAbsent keeps a value that is already there
   given: [{putIfAbsent: {lock: alice}}]
   when: {putIfAbsent: {lock: bob}}
   then: false
 
-- name: 비어 있으면 새로 넣는다
+- name: putIfAbsent writes when nothing is there
   given: []
   when: {putIfAbsent: {lock: alice}}
   then: true
 
-- name: 값이 다르면 지우지 않는다
+- name: deleteIfEquals keeps a different value
   given: [{put: {lock: alice}}]
   when: {deleteIfEquals: {lock: bob}}
   then: false
 
-- name: 값이 같을 때만 지운다
+- name: deleteIfEquals removes an equal value
   given: [{put: {lock: alice}}]
   when: {deleteIfEquals: {lock: alice}}
   then: true

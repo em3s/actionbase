@@ -1,4 +1,4 @@
-- name: 페이지를 넘기면 다음 것부터 이어진다
+- name: the next page continues after the last one
   given:
     - post: collections/likes/edges
       body:
@@ -11,7 +11,7 @@
     reply: {edges: [{target: phone}, {target: cup}], nextCursor: 03_________9NGN1cAA}
     collections/likes/indexes/recent/edges?source=alice&limit=2&cursor=03_________9NGN1cAA: {edges: [{target: book}], nextCursor: null}
 
-- name: range는 경계를 연산자대로 넣고 뺀다
+- name: a range includes or leaves out its bounds as the operator says
   given:
     - post: collections/likes/edges
       body:
@@ -29,7 +29,7 @@
     collections/likes/indexes/cheap/edges?source=alice&range=price:lte:20: {edges: [{target: book}, {target: cup}]}
     collections/likes/indexes/cheap/edges?source=alice&range=price:bt:10,20: {edges: [{target: book}, {target: cup}]}
 
-- name: 내림차순 색인도 range의 뜻은 같다
+- name: a range means the same on a descending index
   given:
     - post: collections/likes/edges
       body:
@@ -44,7 +44,7 @@
     collections/likes/indexes/recent/edges?source=alice&range=version:lte:2: {edges: [{target: book}, {target: gum}]}
     collections/likes/indexes/recent/edges?source=alice&range=version:bt:2,3: {edges: [{target: cup}, {target: book}]}
 
-- name: filter는 색인에 없는 속성으로도 거른다
+- name: a filter works on properties outside the index
   given:
     - post: collections/likes/edges
       body:
@@ -57,7 +57,7 @@
   then:
     reply: {edges: [{target: phone}, {target: book}]}
 
-- name: 반대 방향에서도 같은 edge가 보인다
+- name: the same edge shows from the other direction
   given:
     - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone}}, {op: insert, edge: {version: 2, source: bob, target: phone}}]}}
   when: {get: "collections/likes/indexes/recent/edges?target=phone"}
@@ -65,7 +65,7 @@
     reply: {edges: [{source: bob, target: phone}, {source: alice, target: phone}]}
     collections/likes/edges/count?target=phone,cup: {counts: [{node: phone, count: 2}, {node: cup, count: 0}]}
 
-- name: 여러 source와 target을 한 번에 읽고 없는 것은 빠진다
+- name: many sources and targets are read at once and missing edges are left out
   given:
     - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone}}, {op: insert, edge: {version: 2, source: bob, target: cup}}]}}
   when: {get: "collections/likes/edges?source=alice,bob&target=phone,cup"}

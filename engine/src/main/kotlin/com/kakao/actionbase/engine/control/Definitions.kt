@@ -24,24 +24,21 @@ class Definitions(
     private val table: Table,
     private val storage: Storage,
     private val locks: Locks,
-    private val defaultTable: String,
 ) {
     fun <T : Definition> list(
         type: Class<T>,
         database: String? = null,
     ): Mono<List<T>> =
-        catalog.refresh().then(
-            Mono.fromCallable {
-                if (database != null) found(Database::class.java, database, null)
-                catalog.all(database).filterIsInstance(type)
-            },
-        )
+        catalog
+            .refresh()
+            .then(Mono.fromCallable { database?.let { find(Database::class.java, it) } })
+            .then(Mono.fromCallable { catalog.all(database).filterIsInstance(type) })
 
     fun <T : Definition> get(
         type: Class<T>,
         database: String,
         name: String? = null,
-    ): Mono<T> = catalog.refresh().then(Mono.fromCallable { found(type, database, name) })
+    ): Mono<T> = catalog.refresh().then(Mono.fromCallable { find(type, database, name) })
 
     fun <T : Definition> create(
         definition: T,
@@ -49,10 +46,8 @@ class Definitions(
     ): Mono<T> =
         exclusively {
             checkNew(definition)
-            storageOf(definition)
-                .map(storage::create)
-                .fold(Mono.empty<Void>()) { done, create -> done.then(create) }
-                .then(save(definition, now().let { Audit(1, it, actor, it, actor) }))
+            val now = System.currentTimeMillis()
+            createTable(definition).then(save(definition, Audit(1, now, actor, now, actor)))
         }
 
     fun <T : Definition> update(
@@ -63,13 +58,11 @@ class Definitions(
         name: String? = null,
     ): Mono<T> =
         exclusively {
-            found(type, database, name).let { old ->
-                old.patched(type, patch).let { next ->
-                    old.checkReplaceable(next)
-                    checkReferences(next)
-                    save(next, old.audit!!.run { copy(revision = revision + 1, updatedAt = now(), updatedBy = actor) })
-                }
-            }
+            val old = find(type, database, name)
+            val new = patch(type, old, patch)
+            old.checkReplaceable(new)
+            checkReferences(new)
+            save(new, old.audit!!.copy(revision = old.audit!!.revision + 1, updatedAt = System.currentTimeMillis(), updatedBy = actor))
         }
 
     fun <T : Definition> delete(
@@ -78,31 +71,43 @@ class Definitions(
         name: String? = null,
     ): Mono<Void> =
         exclusively {
-            found(type, database, name).let {
-                checkRemovable(it)
-                table.write(listOf(Write.Delete(Catalog.rowKey(it)))).then(catalog.refresh()).thenReturn(it)
-            }
+            val definition = find(type, database, name)
+            checkRemovable(definition)
+            table
+                .write(listOf(Write.Delete(Catalog.rowKey(definition))))
+                .then(catalog.refresh())
+                .thenReturn(definition)
         }.then()
 
     private fun <R : Any> exclusively(action: () -> Mono<R>): Mono<R> =
         locks.hold(table, LOCK) { catalog.refresh().then(Mono.defer(action)) }
 
-    private fun <T : Definition> found(
+    private fun <T : Definition> find(
         type: Class<T>,
         database: String,
-        name: String?,
-    ): T =
-        catalog.find(database, name)?.takeIf(type::isInstance)?.let(type::cast)
-            ?: throw NotFound("${type.simpleName} '${listOfNotNull(database, name).joinToString(".")}' does not exist")
-
-    private fun <T : Definition> T.patched(
-        type: Class<T>,
-        patch: ObjectNode,
-    ): T =
-        json.valueToTree<ObjectNode>(this).let { old ->
-            patch.propertyNames().filter { it in FIXED && patch[it] != old[it] }.let { require(it.isEmpty()) { "$it cannot change" } }
-            json.treeToValue(old.setAll(patch) as JsonNode, type)
+        name: String? = null,
+    ): T {
+        val definition = catalog.find(database, name)
+        return if (type.isInstance(
+                definition,
+            )
+        ) {
+            type.cast(definition)
+        } else {
+            throw NotFound("${type.simpleName} '${path(database, name)}' does not exist")
         }
+    }
+
+    private fun <T : Definition> patch(
+        type: Class<T>,
+        old: T,
+        patch: ObjectNode,
+    ): T {
+        val node = json.valueToTree<ObjectNode>(old)
+        val changed = patch.propertyNames().filter { it in FIXED && patch[it] != node[it] }
+        require(changed.isEmpty()) { "$changed cannot change" }
+        return json.treeToValue(node.setAll(patch) as JsonNode, type)
+    }
 
     private fun checkNew(definition: Definition) {
         listOfNotNull(definition.database, definition.name).forEach {
@@ -126,46 +131,49 @@ class Definitions(
         if (definition is Collection) {
             require(storage.supports(definition.schema)) { "This storage does not support ${definition.schema.kind}" }
         }
-        storageOf(definition).forEach { require(TABLE.matches(it)) { "Storage looks like namespace.table, got '$it'" } }
+        storageOf(definition)?.let { require(TABLE.matches(it)) { "Storage looks like namespace.table, got '$it'" } }
     }
 
     private fun checkRemovable(definition: Definition) {
-        if (definition !is Alias && definition.active) throw Conflict("Deactivate it before deleting it")
-        if (definition is Database &&
-            catalog.all(definition.database).size > 1
-        ) {
-            throw Conflict("Database '${definition.database}' is not empty")
-        }
-        catalog.all(definition.database).filterIsInstance<Alias>().filter { it.collection == definition.name }.let { aliases ->
-            if (aliases.isNotEmpty()) throw Conflict("Still used by alias ${aliases.map { it.alias }}")
+        val siblings = catalog.all(definition.database) - definition
+        val aliases = siblings.filterIsInstance<Alias>().filter { it.collection == definition.name }.map { it.alias }
+        when {
+            definition !is Alias && definition.active -> throw Conflict("Deactivate it before deleting it")
+            definition is Database && siblings.isNotEmpty() -> throw Conflict("Database '${definition.database}' is not empty")
+            aliases.isNotEmpty() -> throw Conflict("Still used by alias $aliases")
         }
     }
 
-    private fun storageOf(definition: Definition): List<String> =
+    private fun createTable(definition: Definition): Mono<Void> = storageOf(definition)?.let { storage.create(it) } ?: Mono.empty()
+
+    private fun storageOf(definition: Definition): String? =
         when (definition) {
-            is Collection -> listOf(definition.storage ?: defaultTable)
-            is Queue -> listOf(definition.storage ?: defaultTable)
-            is Alias, is Database -> emptyList()
+            is Collection -> definition.storage
+            is Queue -> definition.storage
+            is Alias, is Database -> null
         }
 
-    @Suppress("UNCHECKED_CAST")
     private fun <T : Definition> save(
         definition: T,
         audit: Audit,
-    ): Mono<T> =
-        (definition.audited(audit) as T).let { saved ->
-            table
-                .write(listOf(Write.Put(Catalog.rowKey(saved), json.writeValueAsBytes(saved))))
-                .then(catalog.refresh())
-                .thenReturn(saved)
-        }
+    ): Mono<T> {
+        @Suppress("UNCHECKED_CAST")
+        val saved = definition.audited(audit) as T
+        return table
+            .write(listOf(Write.Put(Catalog.rowKey(saved), json.writeValueAsBytes(saved))))
+            .then(catalog.refresh())
+            .thenReturn(saved)
+    }
 
-    private fun now(): Long = System.currentTimeMillis()
+    private fun path(
+        database: String,
+        name: String?,
+    ): String = listOfNotNull(database, name).joinToString(".")
 
     private companion object {
         val LOCK = "lock".toByteArray()
         val FIXED = setOf("kind", "database", "queue", "audit")
         val NAME = Regex("[a-z][a-z0-9_]{0,63}")
-        val TABLE = Regex("[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*")
+        val TABLE = Regex("[A-Za-z0-9_]+\\.[A-Za-z0-9_][A-Za-z0-9_.-]*")
     }
 }

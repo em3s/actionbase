@@ -32,36 +32,35 @@ class Layout(
     private val table = hash(name)
     private val names = schema.names.associateBy(::hash)
 
-    fun load(operation: Operation): List<Write> =
-        schema.event(operation).let {
-            if (schema is Schema.ImmutableEdge) append(it) else change(it.key, State(), next(State(), it))
-        }
+    fun load(operation: Operation): List<Write> {
+        val event = schema.event(operation)
+        return if (schema is Schema.ImmutableEdge) append(event) else change(event.key, State(), next(State(), event))
+    }
 
     fun next(
         state: State,
         event: Event,
     ): State = state.next(event, schema.names)
 
-    fun append(event: Event): List<Write> =
-        next(State(), event.copy(op = Op.INSERT)).let { state ->
-            if (event.op == Op.DELETE) deletes(event.key, state) else puts(event.key, state)
-        }
+    fun append(event: Event): List<Write> {
+        val puts = puts(event.key, next(State(), event.copy(op = Op.INSERT)))
+        return if (event.op == Op.DELETE) puts.map { Write.Delete(it.key) } else puts
+    }
 
     fun change(
         key: Key,
         before: State,
         after: State,
-    ): List<Write> =
-        if (before == after) {
-            emptyList()
-        } else {
-            puts(key, after).let { puts ->
-                listOf(Write.Put(stateKey(key), encode(after))) +
-                    puts +
-                    deletes(key, before).filter { old -> puts.none { it.key.contentEquals(old.key) } } +
-                    increments(key, before, after)
-            }
-        }
+    ): List<Write> {
+        if (before == after) return emptyList()
+        val state = Write.Put(stateKey(key), encode(after))
+        val puts = puts(key, after)
+        val deletes =
+            puts(key, before)
+                .filter { old -> puts.none { it.key.contentEquals(old.key) } }
+                .map { Write.Delete(it.key) }
+        return listOf(state) + puts + deletes + increments(key, before, after)
+    }
 
     fun stateKey(key: Key): ByteArray = head(key.source, STATE).put(key.target).toByteArray()
 
@@ -72,18 +71,13 @@ class Layout(
         direction: Direction,
     ): ByteArray = head(node, COUNT).put(direction.code).toByteArray()
 
-    fun decodeState(value: ByteArray): State =
-        RowReader(value).run {
-            State(active = read<Byte>() == ACTIVE, version = read()).let { state ->
-                entries { next().let { Versioned(read(), it) } }.let { stored ->
-                    state.copy(
-                        createdAt = stored[CREATED_AT]?.version,
-                        deletedAt = stored[DELETED_AT]?.version,
-                        properties = stored.named(),
-                    )
-                }
-            }
-        }
+    fun decodeState(value: ByteArray): State {
+        val reader = RowReader(value)
+        val active = reader.read<Byte>() == ACTIVE
+        val version = reader.read<Long>()
+        val stored = reader.entries { next().let { Versioned(read(), it) } }
+        return State(active, version, stored[CREATED_AT]?.version, stored[DELETED_AT]?.version, stored.named())
+    }
 
     fun edge(
         key: Key,
@@ -95,12 +89,12 @@ class Layout(
         state: State,
     ): Vertex = Vertex(state.version, key.source, schema.properties.associate { it.name to state[it.name] })
 
-    fun decodeEdge(row: Row): Edge =
-        RowReader(row.key, HASH_SIZE).remaining().let { parts ->
-            RowReader(row.value).run {
-                edge(keyOf(parts.first()!!, parts.last()!!, parts[DIRECTION_AT]), read(), entries { next() }.named())
-            }
-        }
+    fun decodeEdge(row: Row): Edge {
+        val parts = RowReader(row.key, HASH_SIZE).remaining()
+        val key = keyOf(parts.first()!!, parts.last()!!, parts[DIRECTION_AT])
+        val value = RowReader(row.value)
+        return edge(key, value.read(), value.entries { next() }.named())
+    }
 
     internal fun indexHead(
         index: Index,
@@ -112,13 +106,13 @@ class Layout(
         key: Key,
         version: Long,
         values: Map<String, Any?>,
-    ): Edge =
-        schema.properties.associate { it.name to values[it.name] }.let {
-            when (schema) {
-                is Schema.MultiEdge -> Edge(version, key.source, values[SOURCE], values[TARGET], it)
-                else -> Edge(version, null, key.source, key.target, it)
-            }
+    ): Edge {
+        val properties = schema.properties.associate { it.name to values[it.name] }
+        return when (schema) {
+            is Schema.MultiEdge -> Edge(version, key.source, values[SOURCE], values[TARGET], properties)
+            else -> Edge(version, null, key.source, key.target, properties)
         }
+    }
 
     private fun keyOf(
         near: Any,
@@ -143,17 +137,12 @@ class Layout(
     private fun puts(
         key: Key,
         state: State,
-    ): List<Write.Put> =
-        value(state).let { value ->
-            nodes(key, state).flatMap { (direction, near, far) ->
-                schema.indexes.map { Write.Put(indexKey(it, direction, near, far, key, state), value) }
-            }
+    ): List<Write.Put> {
+        val value = value(state)
+        return nodes(key, state).flatMap { node ->
+            schema.indexes.map { Write.Put(indexKey(it, node, key, state), value) }
         }
-
-    private fun deletes(
-        key: Key,
-        state: State,
-    ): List<Write.Delete> = puts(key, state).map { Write.Delete(it.key) }
+    }
 
     private fun increments(
         key: Key,
@@ -174,16 +163,14 @@ class Layout(
 
     private fun indexKey(
         index: Index,
-        direction: Direction,
-        near: Any,
-        far: Any,
+        node: Node,
         key: Key,
         state: State,
     ): ByteArray =
         RowWriter()
-            .raw(indexHead(index, near, direction))
+            .raw(indexHead(index, node.near, node.direction))
             .apply { index.fields.forEach { put(field(it.name, key, state), it.order) } }
-            .put(far)
+            .put(node.far)
             .toByteArray()
 
     private fun field(
@@ -225,10 +212,15 @@ class Layout(
     private fun head(
         node: Any,
         type: Byte,
-    ): RowWriter =
-        RowWriter().put(node).put(table).put(type).toByteArray().let {
-            RowWriter().raw(XXHASH.hash(it, 0, it.size, 0).bigEndian()).raw(it)
-        }
+    ): RowWriter {
+        val head =
+            RowWriter()
+                .put(node)
+                .put(table)
+                .put(type)
+                .toByteArray()
+        return RowWriter().raw(XXHASH.hash(head, 0, head.size, 0).bigEndian()).raw(head)
+    }
 
     private fun <T> RowReader.entries(value: RowReader.() -> T): Map<Int, T> =
         generateSequence { if (hasNext()) read<Int>() to value() else null }.toMap()
