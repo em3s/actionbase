@@ -1,0 +1,47 @@
+likes:
+  post: collections
+  body:
+    collection: likes
+    schema:
+      type: edge
+      source: {type: string}
+      target: {type: string}
+      properties: [{name: price, type: long}, {name: memo, type: string}]
+      indexes:
+        - {name: recent, fields: [{name: version, order: desc}]}
+        - {name: cheap, fields: [{name: price, order: asc}]}
+orders:
+  post: collections
+  body:
+    collection: orders
+    schema:
+      type: multiEdge
+      id: {type: long}
+      source: {type: string}
+      target: {type: string}
+      properties: [{name: price, type: long}]
+      indexes: [{name: recent, fields: [{name: version, order: desc}]}]
+views:
+  post: collections
+  body:
+    collection: views
+    schema:
+      type: immutableEdge
+      source: {type: string}
+      target: {type: string}
+      properties: [{name: at, type: long, nullable: false}]
+      indexes: [{name: at, fields: [{name: at, order: asc}]}]
+users:
+  post: collections
+  body:
+    collection: users
+    schema:
+      type: vertex
+      id: {type: string}
+      properties: [{name: age, type: long}, {name: city, type: string}]
+hearts:
+  post: aliases
+  body: {alias: hearts, collection: likes}
+mails:
+  post: queues
+  body: {queue: mails, partitions: 1}
