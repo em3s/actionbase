@@ -1,0 +1,66 @@
+- name: multi edge는 같은 두 사람 사이에도 id마다 따로 남는다
+  given:
+    - post: collections/orders/edges
+      body:
+        operations:
+          - {op: insert, edge: {version: 1, id: 1, source: alice, target: phone, properties: {price: 10}}}
+          - {op: insert, edge: {version: 2, id: 2, source: alice, target: phone, properties: {price: 12}}}
+  when: {get: "collections/orders/indexes/recent/edges?source=alice"}
+  then:
+    reply:
+      edges:
+        - {version: 2, id: 2, source: alice, target: phone, properties: {price: 12}}
+        - {version: 1, id: 1, source: alice, target: phone, properties: {price: 10}}
+    collections/orders/edges?ids=1,3: {edges: [{id: 1, source: alice, target: phone}]}
+    collections/orders/indexes/recent/edges?target=phone: {edges: [{id: 2, source: alice}, {id: 1, source: alice}]}
+    collections/orders/edges/count?source=alice: {counts: [{count: 2}]}
+
+- name: multi edge는 양 끝을 바꾸면 옛 끝에서 사라진다
+  given:
+    - {post: collections/orders/edges, body: {operations: [{op: insert, edge: {version: 1, id: 1, source: alice, target: phone}}]}}
+  when: {post: collections/orders/edges, body: {operations: [{op: update, edge: {version: 2, id: 1, source: bob}}]}}
+  then:
+    reply: {results: [{status: updated, id: 1}]}
+    collections/orders/edges/count?source=alice,bob: {counts: [{node: alice, count: 0}, {node: bob, count: 1}]}
+    collections/orders/indexes/recent/edges?source=alice: {edges: []}
+    collections/orders/indexes/recent/edges?source=bob: {edges: [{id: 1, target: phone}]}
+
+- name: vertex는 edge 없이 혼자 산다
+  given:
+    - {post: collections/users/vertices, body: {operations: [{op: insert, vertex: {version: 1, id: alice, properties: {age: 30, city: seoul}}}]}}
+  when: {post: collections/users/vertices, body: {operations: [{op: update, vertex: {version: 2, id: alice, properties: {age: 31}}}]}}
+  then:
+    reply: {results: [{status: updated, id: alice}]}
+    collections/users/vertices?ids=alice,bob: {vertices: [{version: 2, id: alice, properties: {age: 31, city: seoul}}]}
+
+- name: immutable edge는 다른 색인 값으로 다시 넣으면 하나 더 남는다
+  given:
+    - {post: collections/views/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone, properties: {at: 10}}}]}}
+  when: {post: collections/views/edges, body: {operations: [{op: insert, edge: {version: 2, source: alice, target: phone, properties: {at: 20}}}]}}
+  then:
+    reply: {results: [{status: created}]}
+    collections/views/indexes/at/edges?source=alice: {edges: [{properties: {at: 10}}, {properties: {at: 20}}]}
+
+- name: immutable edge는 색인 범위로 지운다
+  given:
+    - {post: collections/views/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone, properties: {at: 10}}}, {op: insert, edge: {version: 2, source: alice, target: cup, properties: {at: 20}}}]}}
+  when: {delete: "collections/views/indexes/at/edges?source=alice&range=at:lte:10"}
+  then:
+    reply: {deleted: 1}
+    collections/views/indexes/at/edges?source=alice: {edges: [{target: cup}]}
+
+- name: queue는 순서대로 읽고 commit하면 지워진다
+  given:
+    - {post: queues/mails/messages, body: {messages: [{key: alice, seq: 2, value: second}, {key: alice, seq: 1, value: {text: first}}, {key: bob, seq: 3, value: 3}]}}
+  when: {get: "queues/mails/partitions/0/messages?limit=2"}
+  then:
+    reply: {messages: [{seq: 1, value: {text: first}}, {seq: 2, value: second}], next: 2}
+    queues/mails/partitions/0/messages?after=2: {messages: [{seq: 3, value: 3}], next: 3}
+
+- name: commit은 준 seq까지만 지운다
+  given:
+    - {post: queues/mails/messages, body: {messages: [{key: alice, seq: 1, value: a}, {key: alice, seq: 2, value: b}, {key: alice, seq: 3, value: c}]}}
+  when: {delete: "queues/mails/partitions/0/messages?until=2"}
+  then:
+    reply: {deleted: 2}
+    queues/mails/partitions/0/messages: {messages: [{seq: 3}]}
