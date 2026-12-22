@@ -8,7 +8,6 @@ import com.kakao.actionbase.engine.storage.StorageProvider
 import com.kakao.actionbase.engine.storage.Table
 import com.kakao.actionbase.engine.storage.counter
 import io.lettuce.core.RedisClient
-import io.lettuce.core.ScriptOutputType
 import io.lettuce.core.ScriptOutputType.INTEGER
 import io.lettuce.core.ScriptOutputType.MULTI
 import io.lettuce.core.api.reactive.RedisReactiveCommands
@@ -19,8 +18,10 @@ import reactor.core.publisher.Mono
 class RedisStorageProvider : StorageProvider {
     override val type = "redis"
 
-    override fun open(options: Map<String, String>): Storage =
-        RedisStorage(requireNotNull(options["url"]) { "Storage 'redis' needs options.url, such as redis://localhost:6379" })
+    override fun open(options: Map<String, String>): Storage {
+        val url = requireNotNull(options["url"]) { "Storage 'redis' needs options.url, such as redis://localhost:6379" }
+        return RedisStorage(url)
+    }
 }
 
 class RedisStorage(
@@ -51,36 +52,39 @@ class RedisTable(
         stop: ByteArray,
         limit: Int,
     ): Mono<List<Row>> =
-        run<List<ByteArray>>(SCAN, MULTI, listOf(start), "[".toByteArray() + start, "(".toByteArray() + stop, "$limit".toByteArray())
-            .single()
+        redis
+            .eval<List<ByteArray>>(
+                SCAN,
+                MULTI,
+                arrayOf(group(start)),
+                "[".toByteArray() + start,
+                "(".toByteArray() + stop,
+                "$limit".toByteArray(),
+            ).single()
             .map { found -> found.chunked(2) { (key, value) -> Row(key, value) } }
 
-    override fun write(writes: List<Write>): Mono<Void> =
-        run<Long>(WRITE, INTEGER, writes.map { it.key }, *writes.flatMap(::arguments).toTypedArray()).then()
+    override fun write(writes: List<Write>): Mono<Void> {
+        val groups = writes.map { group(it.key) }
+        val arguments =
+            writes.flatMap {
+                when (it) {
+                    is Write.Put -> listOf("put".toByteArray(), it.key, it.value)
+                    is Write.Delete -> listOf("delete".toByteArray(), it.key, ByteArray(0))
+                    is Write.Increment -> listOf("increment".toByteArray(), it.key, counter(it.delta))
+                }
+            }
+        return redis.eval<Long>(WRITE, INTEGER, groups.toTypedArray(), *arguments.toTypedArray()).then()
+    }
 
     override fun putIfAbsent(
         key: ByteArray,
         value: ByteArray,
-    ): Mono<Boolean> = run<Long>(PUT_IF_ABSENT, INTEGER, listOf(key), key, value).single().map { it == 1L }
+    ): Mono<Boolean> = redis.eval<Long>(PUT_IF_ABSENT, INTEGER, arrayOf(group(key)), key, value).single().map { it == 1L }
 
     override fun deleteIfEquals(
         key: ByteArray,
         value: ByteArray,
-    ): Mono<Boolean> = run<Long>(DELETE_IF_EQUALS, INTEGER, listOf(key), key, value).single().map { it == 1L }
-
-    private fun arguments(write: Write): List<ByteArray> =
-        when (write) {
-            is Write.Put -> listOf("put".toByteArray(), write.key, write.value)
-            is Write.Delete -> listOf("delete".toByteArray(), write.key, ByteArray(0))
-            is Write.Increment -> listOf("increment".toByteArray(), write.key, counter(write.delta))
-        }
-
-    private fun <T : Any> run(
-        script: String,
-        output: ScriptOutputType,
-        keys: List<ByteArray>,
-        vararg arguments: ByteArray,
-    ): Flux<T> = redis.eval(script, output, keys.map(::group).toTypedArray(), *arguments)
+    ): Mono<Boolean> = redis.eval<Long>(DELETE_IF_EQUALS, INTEGER, arrayOf(group(key)), key, value).single().map { it == 1L }
 
     private fun group(key: ByteArray): ByteArray = prefix + key.copyOf(minOf(key.size, GROUP_SIZE))
 }
