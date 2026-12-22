@@ -15,6 +15,7 @@ import com.kakao.actionbase.codec.range
 import com.kakao.actionbase.engine.Catalog
 import com.kakao.actionbase.engine.Collection
 import com.kakao.actionbase.engine.NotFound
+import com.kakao.actionbase.engine.storage.Storage
 import com.kakao.actionbase.engine.storage.countOf
 import reactor.core.publisher.Mono
 import java.util.Base64
@@ -35,7 +36,7 @@ data class Vertices(
 
 class Queries(
     private val catalog: Catalog,
-    private val tables: Tables,
+    private val storage: Storage,
 ) {
     fun edges(
         database: String,
@@ -93,8 +94,8 @@ class Queries(
                         .map { collection.schema.node(it, direction) }
                         .distinct()
                         .associateWith { collection.layout.countKey(it, direction) }
-                tables
-                    .of(collection)
+                storage
+                    .table(collection.storage)
                     .get(keys.values.toList())
                     .map { rows -> rows.associate { it.key.toList() to countOf(it.value) } }
                     .map { counts -> keys.map { (node, key) -> Count(node, counts[key.toList()] ?: 0) } }
@@ -121,8 +122,8 @@ class Queries(
                 val start = schema.node(node, direction)
                 val keys = layout.range(found, start, direction, schema.conditions(range), cursor?.let(::decodeCursor))
                 val conditions = schema.conditions(filter)
-                tables
-                    .of(collection)
+                storage
+                    .table(collection.storage)
                     .scan(keys.start, keys.stop, limit + 1)
                     .map { rows ->
                         val page = rows.take(limit)
@@ -153,8 +154,8 @@ class Queries(
     ): Mono<Map<Key, State>> {
         val rowKeys = keys.distinct().associateWith { collection.layout.stateKey(it) }
         require(rowKeys.size in 1..MAX_KEYS) { "Read 1 to $MAX_KEYS keys at a time, got ${rowKeys.size}" }
-        return tables
-            .of(collection)
+        return storage
+            .table(collection.storage)
             .get(rowKeys.values.toList())
             .map { rows -> rows.associate { it.key.toList() to collection.layout.decodeState(it.value) } }
             .map { states -> rowKeys.mapValues { (_, rowKey) -> states[rowKey.toList()] ?: State() }.filterValues { it.active } }

@@ -24,7 +24,6 @@ class Definitions(
     private val table: Table,
     private val storage: Storage,
     private val locks: Locks,
-    private val defaultTable: String,
 ) {
     fun <T : Definition> list(
         type: Class<T>,
@@ -149,8 +148,8 @@ class Definitions(
 
     private fun storageOf(definition: Definition): String? =
         when (definition) {
-            is Collection -> definition.storage ?: defaultTable
-            is Queue -> definition.storage ?: defaultTable
+            is Collection -> definition.storage
+            is Queue -> definition.storage
             is Alias, is Database -> null
         }
 
