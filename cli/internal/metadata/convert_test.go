@@ -14,7 +14,7 @@ func table(t *testing.T, content string) v3Table {
 }
 
 func TestMetadata(t *testing.T) {
-	t.Run("이름으로 등록한 storage는 네임스페이스와 테이블로 푼다", func(t *testing.T) {
+	t.Run("a named storage becomes its namespace and table", func(t *testing.T) {
 		s := storages{namespace: "fallback", named: map[string]v2Storage{
 			"old":  {Type: "HBASE", Conf: map[string]any{"namespace": "ab", "tableName": "likes"}},
 			"bare": {Type: "HBASE", Conf: map[string]any{"tableName": "likes"}},
@@ -30,7 +30,7 @@ func TestMetadata(t *testing.T) {
 		}
 	})
 
-	t.Run("v2 인덱스의 ts는 version이 되고 group은 목록에 남긴다", func(t *testing.T) {
+	t.Run("ts in a v2 index becomes version, and groups are reported", func(t *testing.T) {
 		c, lost, err := collection(table(t, `{"table":"likes","mode":"SYNC","schema":{"type":"edge","direction":"BOTH",
 			"indexes":[{"index":"recent","fields":[{"field":"ts","order":"DESC"}]}],"groups":[{"group":"daily"}]}}`), "ab.t")
 		if err != nil || c.Schema.Indexes[0].Fields[0] != (IndexField{"version", "desc"}) || len(lost) != 1 || lost[0] != "group daily" {
@@ -38,14 +38,14 @@ func TestMetadata(t *testing.T) {
 		}
 	})
 
-	t.Run("queue 표시가 있는 table은 partition 수를 가진 queue가 된다", func(t *testing.T) {
+	t.Run("a table marked as a queue becomes a queue with its partitions", func(t *testing.T) {
 		q, found := queue(table(t, `{"table":"mails","comment":"queue/v1 {\"numPartitions\":4}","schema":{"type":"immutableEdge"}}`), "ab.t")
 		if !found || q.Partitions != 4 || q.Queue != "mails" {
 			t.Errorf("got %+v", q)
 		}
 	})
 
-	t.Run("생략한 기본값은 서버가 채운 값과 같다", func(t *testing.T) {
+	t.Run("an omitted default equals the value the server fills in", func(t *testing.T) {
 		written := &Collection{Schema: Schema{Type: "edge", Properties: []Property{{Name: "price", Type: "long"}}}}
 		var stored Collection
 		if err := json.Unmarshal([]byte(`{"database":"","collection":"","mode":"sync","description":"","active":true,

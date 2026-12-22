@@ -16,7 +16,7 @@ abstract class StorageContract(
 
     @ObjectSourceParameterizedTest
     @ObjectSource(file = "storage-contract.yaml")
-    fun `모든 저장소는 같은 연산에 같은 답을 낸다`(
+    fun `every storage gives the same answer to the same operation`(
         given: List<Step>,
         `when`: Step,
         then: Any,

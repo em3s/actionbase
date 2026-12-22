@@ -11,7 +11,7 @@ import java.nio.file.Path
 
 class SlateStorageTest : StorageContract(openStorage("slatedb", mapOf("url" to "memory:///"))) {
     @Test
-    fun `닫았다 다시 열어도 개수는 남고 락은 사라진다`(
+    fun `counters survive a reopen and locks do not`(
         @TempDir folder: Path,
     ) {
         val options = mapOf("url" to folder.toUri().toString())

@@ -9,7 +9,7 @@ Cases are data. Write them in YAML with `@ObjectSource`, so that a reader unders
 ```kotlin
 @ObjectSourceParameterizedTest
 @ObjectSource(file = "storage-contract.yaml")
-fun `모든 저장소는 같은 연산에 같은 답을 낸다`(
+fun `every storage gives the same answer to the same operation`(
     given: List<Step>,
     `when`: Step,
     then: Any,
@@ -17,13 +17,13 @@ fun `모든 저장소는 같은 연산에 같은 답을 낸다`(
 ```
 
 ```yaml
-- name: 이미 있으면 새로 넣지 않는다
+- name: putIfAbsent keeps a value that is already there
   given: [{ putIfAbsent: { lock: alice } }]
   when: { putIfAbsent: { lock: bob } }
   then: false
 ```
 
-- `name` says the rule in one Korean sentence. The name of the function says what its rules have in common.
+- `name` says the rule in one plain sentence. The name of the function says what its rules have in common.
 - `given`, `when` and `then` become the parameters with the same names.
 - One case shows one rule. Leave out fields that do not matter.
 - Write the expected value as it is. Do not compute it.

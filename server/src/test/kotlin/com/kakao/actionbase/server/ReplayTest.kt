@@ -52,7 +52,7 @@ class ReplayTest {
 
     @ObjectSourceParameterizedTest
     @ObjectSource(file = "replay.yaml")
-    fun `로그를 다시 넣으면 저장된 행이 같다`(
+    fun `replaying a log gives the same rows`(
         given: List<Step>,
         `when`: Replay,
         then: Int,

@@ -1,4 +1,4 @@
-- name: 모든 종류의 WAL을 순서대로 다시 넣으면 행이 바이트까지 같다
+- name: replaying the WAL of every kind in order gives the same bytes
   given:
     - collection: likes
       operations:
@@ -38,7 +38,7 @@
   when: {logs: [wal]}
   then: 19
 
-- name: edge, multi edge, vertex는 WAL과 CDC 어느 쪽이든 순서를 섞고 두 번 넣어도 같다
+- name: edges, multi edges and vertices come out the same from the WAL or the CDC, even shuffled and sent twice
   given:
     - collection: likes
       operations:

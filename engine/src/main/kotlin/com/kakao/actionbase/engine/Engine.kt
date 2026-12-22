@@ -16,6 +16,7 @@ class Engine(
     private val storage: Storage,
     private val wal: Log = NoLog,
     private val cdc: Log = NoLog,
+    private val async: Log = wal,
     private val systemTable: String = "actionbase.system",
     refreshEvery: Duration = Duration.ofMinutes(1),
 ) : AutoCloseable {
@@ -25,7 +26,7 @@ class Engine(
     val catalog = Catalog(system).also { it.refresh().block() }
     val definitions = Definitions(catalog, system, storage, locks)
     val queries = Queries(catalog, storage)
-    val mutations = Mutations(catalog, storage, queries, locks, wal, cdc)
+    val mutations = Mutations(catalog, storage, queries, locks, wal, cdc, async)
     val queues = Queues(catalog, mutations, queries)
 
     private val refreshing: Disposable =
@@ -37,6 +38,6 @@ class Engine(
 
     override fun close() {
         refreshing.dispose()
-        listOf(wal, cdc, storage).forEach(AutoCloseable::close)
+        listOf(wal, cdc, async, storage).distinct().forEach(AutoCloseable::close)
     }
 }

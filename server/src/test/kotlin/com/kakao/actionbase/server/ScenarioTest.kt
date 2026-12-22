@@ -23,7 +23,7 @@ class ScenarioTest(
 
     @ObjectSourceParameterizedTest
     @ObjectSource(file = "scenarios/state.yaml")
-    fun `version이 큰 쓰기가 이긴다`(
+    fun `the highest version wins`(
         given: List<Call>,
         `when`: Call,
         then: Map<String, JsonNode>,
@@ -31,7 +31,7 @@ class ScenarioTest(
 
     @ObjectSourceParameterizedTest
     @ObjectSource(file = "scenarios/query.yaml")
-    fun `쓴 것이 조회에 그대로 보인다`(
+    fun `queries show what was written`(
         given: List<Call>,
         `when`: Call,
         then: Map<String, JsonNode>,
@@ -39,7 +39,7 @@ class ScenarioTest(
 
     @ObjectSourceParameterizedTest
     @ObjectSource(file = "scenarios/kinds.yaml")
-    fun `종류마다 자기 규칙대로 산다`(
+    fun `each kind follows its own rules`(
         given: List<Call>,
         `when`: Call,
         then: Map<String, JsonNode>,
@@ -47,7 +47,7 @@ class ScenarioTest(
 
     @ObjectSourceParameterizedTest
     @ObjectSource(file = "scenarios/metadata.yaml")
-    fun `정의는 안전하게 바뀐다`(
+    fun `definitions change safely`(
         given: List<Call>,
         `when`: Call,
         then: Map<String, JsonNode>,
@@ -55,7 +55,7 @@ class ScenarioTest(
 
     @ObjectSourceParameterizedTest
     @ObjectSource(file = "scenarios/errors.yaml")
-    fun `잘못된 요청은 이유와 함께 거절되고 아무것도 바꾸지 않는다`(
+    fun `a bad request is refused with a reason and changes nothing`(
         given: List<Call>,
         `when`: Call,
         then: Map<String, JsonNode>,
