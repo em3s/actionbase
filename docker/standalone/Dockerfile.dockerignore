@@ -1,0 +1,8 @@
+.git
+.gradle
+.kotlin
+website
+cli
+**/build
+**/dist
+**/node_modules
