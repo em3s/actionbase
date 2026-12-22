@@ -72,7 +72,7 @@ For queues, `...` stands for `/queue/v1/namespaces/{namespace}/queues/{queue}` i
 |                     | `mutations[].type: "INSERT"`      | `operations[].op: "insert"`                       |
 |                     | `offset`, `hasNext`               | `cursor`, `nextCursor` (`null` at the end)        |
 |                     | `ranges`, `filters`               | `range`, `filter`, with the same `field:op:value` |
-|                     | `storage: "datastore://ns/table"` | `storage: "ns.table"` (default `actionbase.data`) |
+|                     | `storage: "datastore://ns/table"` | `storage: "ns.table"` (default `<tenant>.data`)   |
 
 All fixed values are in lower case now, such as `out`, `desc` and `created`. Errors have [one shape](/api-references/#errors).
 

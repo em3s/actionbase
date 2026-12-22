@@ -24,6 +24,7 @@ Each operation is one JSON record. This is a WAL record:
 {
   "id": "01KD2VJ8Q0ZR4T6Y8N3M5P7X9F",
   "time": 1766400000000,
+  "tenant": "actionbase",
   "database": "shop",
   "collection": "likes",
   "kind": "edge",
@@ -46,6 +47,7 @@ Each operation is one JSON record. This is a WAL record:
 | ------------------------ | ------------------------------------------------------------------------ |
 | `id`                     | A ULID for this record                                                   |
 | `time`                   | When the server took the request, in milliseconds                        |
+| `tenant`                 | The tenant of the server                                                 |
 | `database`, `collection` | Where it goes. For a queue, `collection` is the name of the queue        |
 | `alias`                  | The alias that was used. Left out if there was none                      |
 | `kind`                   | `edge`, `multiEdge`, `immutableEdge` or `vertex`                         |
@@ -96,11 +98,18 @@ To rebuild a storage, create the same definitions first and replay the WAL. The 
 
 ### Apply async writes
 
-An `async` write is only in the WAL. Actionbase has no consumer for it, so run your own: read the WAL, pick the records with `"mode": "async"`, and send them back with `?mode=sync`. They are recorded again as `sync`, so the consumer does not pick them twice.
+An `async` write is only queued. Actionbase has no consumer for it, so run your own: read the queue, pick the records with `"mode": "async"`, and send them back with `?mode=sync`. They are recorded in the WAL as `sync`, so the consumer does not pick them twice.
+
+The queue is the WAL by default. To keep it apart, set `actionbase.async`. Then `async` writes go only there, and the WAL gets them when your consumer sends them back.
+
+|                    | `async` writes go to | The WAL holds                                 |
+| ------------------ | -------------------- | --------------------------------------------- |
+| Shared (default)   | The WAL              | `async` records, and `sync` ones once applied |
+| `actionbase.async` | The async queue      | `sync` records only                           |
 
 ## Configure
 
-`actionbase.wal` and `actionbase.cdc` each take a `type` and `options`. They can go to different places, whatever the storage is. Kafka and S2 are in every image, HBase only in the HBase image.
+`actionbase.wal`, `actionbase.cdc` and `actionbase.async` each take a `type` and `options`. They can go to different places, whatever the storage is. Kafka and S2 are in every image, HBase only in the HBase image.
 
 In Kafka and S2, records of the same key keep their order. The key is the edge or vertex, and for immutable edges the `source`.
 
@@ -122,6 +131,11 @@ actionbase:
       bootstrap.servers: kafka1.example.com:9092
       delivery.timeout.ms: 30000
       request.timeout.ms: 10000
+  async:
+    type: kafka
+    options:
+      topic: actionbase-async
+      bootstrap.servers: kafka1.example.com:9092
 ```
 
 Set `delivery.timeout.ms` for the CDC to about 30 seconds. A write waits for the CDC while it holds its lock, and a lock is cleared after 60 seconds. Kafka's default of 120 seconds is longer than that, so another write could get in.

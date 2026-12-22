@@ -157,7 +157,7 @@ The response shows the defaults of what you left out.
 | `schema.direction`                            | Which side you can start a count or a scan from: `out` (source), `in` (target) or `both`                             |
 | `schema.indexes`                              | Orders you can scan in. A field is a property, `version`, `source` or `target`. `order` is `asc` (default) or `desc` |
 | `mode`                                        | The default write mode, `sync` or `async`. See [Mode](/api-references/mutation/#mode-and-lock)                       |
-| `storage`                                     | The storage table, like `shop.likes` (default `actionbase.data`)                                                     |
+| `storage`                                     | The storage table, like `shop.likes` (default `<tenant>.data`)                                                       |
 | `active`                                      | An inactive collection refuses reads and writes with `409`                                                           |
 
 Property types are `boolean`, `byte`, `short`, `int`, `long`, `float`, `double`, `string` and `object`. An `object` holds any JSON value.

@@ -44,12 +44,14 @@ data class Result(
 )
 
 class Mutations(
+    private val tenant: String,
     private val catalog: Catalog,
     private val storage: Storage,
     private val queries: Queries,
     private val locks: Locks,
     private val wal: Log,
     private val cdc: Log,
+    private val async: Log,
 ) {
     fun write(
         database: String,
@@ -62,11 +64,12 @@ class Mutations(
         Mono
             .fromCallable {
                 val collection = catalog.collection(database, name)
-                val ctx = Context(collection, storage.table(collection.storage), name, origin, mode ?: collection.mode, lock)
-                require(ctx.mode == Mode.SYNC || wal.enabled) { "Async mode needs a WAL, and this server has none" }
+                val ctx = Context(tenant, collection, storage.table(collection.storage), name, origin, mode ?: collection.mode, lock)
+                require(ctx.mode == Mode.SYNC || async.enabled) { "Async mode needs a WAL or an async queue, and this server has none" }
                 ctx to operations.map { ctx.toChange(it) }
             }.flatMap { (ctx, changes) ->
-                wal
+                val log = if (ctx.mode == Mode.ASYNC) async else wal
+                log
                     .append(changes.map { it.record })
                     .thenMany(Flux.fromIterable(changes.groupBy { it.record.key }.values))
                     .flatMap { group ->
@@ -75,7 +78,7 @@ class Mutations(
                             ctx.schema is Schema.ImmutableEdge -> append(ctx, group)
                             else -> readModifyWrite(ctx, group)
                         }.onErrorResume { error ->
-                            log.error("Write failed on {}.{}", database, name, error)
+                            logger.error("Write failed on {}.{}", database, name, error)
                             Mono.just(group.map { Outcome(it, Status.ERROR, error = error.message ?: error.toString()) })
                         }
                     }.collectList()
@@ -136,7 +139,7 @@ class Mutations(
     }
 
     private companion object {
-        val log = LoggerFactory.getLogger(Mutations::class.java)
+        val logger = LoggerFactory.getLogger(Mutations::class.java)
     }
 }
 
@@ -162,6 +165,7 @@ private class Outcome(
 }
 
 private class Context(
+    val tenant: String,
     val collection: Collection,
     val table: Table,
     val name: String,
@@ -180,6 +184,7 @@ private class Context(
             Record(
                 id = ulid(),
                 time = System.currentTimeMillis(),
+                tenant = tenant,
                 database = collection.database,
                 collection = collection.collection,
                 alias = name.takeIf { it != collection.collection },

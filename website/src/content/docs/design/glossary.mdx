@@ -27,13 +27,13 @@ For the words of v2 and v3, see [Migrate to v4](/operations/migrate-to-v4/#words
 
 ## Write
 
-| Term          | Meaning                                                       |
-| ------------- | ------------------------------------------------------------- |
-| **Operation** | One `insert`, `update` or `delete`                            |
-| **Version**   | A number that orders the writes to a key, normally the time   |
-| **Mode**      | `sync` applies the write now, `async` only puts it in the WAL |
-| **WAL**       | Write-ahead log: each write as it came in                     |
-| **CDC**       | Change data capture: what each write changed                  |
+| Term          | Meaning                                                     |
+| ------------- | ----------------------------------------------------------- |
+| **Operation** | One `insert`, `update` or `delete`                          |
+| **Version**   | A number that orders the writes to a key, normally the time |
+| **Mode**      | `sync` applies the write now, `async` only queues it        |
+| **WAL**       | Write-ahead log: each write as it came in                   |
+| **CDC**       | Change data capture: what each write changed                |
 
 ## Read
 

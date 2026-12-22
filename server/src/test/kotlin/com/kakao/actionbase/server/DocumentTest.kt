@@ -20,7 +20,7 @@ class DocumentTest(
     @Autowired private val requestMappingHandlerMapping: RequestMappingHandlerMapping,
 ) {
     @TestFactory
-    fun `문서의 예제는 적힌 대로 동작한다`(): List<DynamicTest> =
+    fun `every example in the docs works as written`(): List<DynamicTest> =
         pages
             .flatMap { EXAMPLE.findAll(it) }
             .map { example ->
@@ -29,12 +29,12 @@ class DocumentTest(
             }
 
     @Test
-    fun `문서와 서버의 경로 목록이 같다`() {
+    fun `the docs and the server have the same endpoints`() {
         val documented = pages.flatMap { ENDPOINT.findAll(it) }.map { it.groupValues[1] }
         val served =
             requestMappingHandlerMapping.handlerMethods.keys
                 .flatMap { route -> route.patternsCondition.patterns.map { "${route.methodsCondition.methods.single()} $it" } }
-                .filter { "/v4/" in it }
+                .filter { " /v4" in it }
                 .flatMap { route ->
                     val kinds = KINDS.find(route)
                     if (kinds == null) listOf(route) else kinds.groupValues[1].split("|").map { route.replace(kinds.value, it) }
@@ -59,7 +59,7 @@ class DocumentTest(
 
     private companion object {
         val EXAMPLE = Regex("```bash\n(curl .*?)\n```\n\n```http\nHTTP/1.1 (\\d+).*?\n(.*?)```", RegexOption.DOT_MATCHES_ALL)
-        val ENDPOINT = Regex("^\\| `([A-Z]+ /v4/\\S+)`", RegexOption.MULTILINE)
+        val ENDPOINT = Regex("^\\| `([A-Z]+ /v4\\S*)`", RegexOption.MULTILINE)
         val KINDS = Regex("\\{\\w+:(.*?)}")
         val VARIABLE = Regex("\\{\\w+}")
         val TIME_OR_ULID = Regex("(?<=(created|updated)At\": ?)\\d+|\\b01[0-9A-Z]{24}\\b")

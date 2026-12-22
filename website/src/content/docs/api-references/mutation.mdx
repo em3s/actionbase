@@ -233,13 +233,13 @@ Both are query parameters of the two `POST` endpoints.
 | Parameter | Value            | Meaning                                                                                       |
 | --------- | ---------------- | --------------------------------------------------------------------------------------------- |
 | `mode`    | `sync`           | Write to the WAL if there is one, then to storage, then answer                                |
-|           | `async`          | Write to the WAL only and answer `queued`. Your consumer applies it later                     |
+|           | `async`          | Put it in the async queue and answer `queued`. Your consumer applies it later                 |
 | `lock`    | `true` (default) | One write at a time per edge or vertex                                                        |
 |           | `false`          | No lock. Use it only if you never write the same key at the same time, or counts can go wrong |
 
 If you leave out `mode`, the collection's `mode` is used. `lock` has no effect on immutable edges, which never lock.
 
-`async` needs a [WAL](/operations/wal-cdc/). This server has none:
+`async` needs a [WAL or an async queue](/operations/wal-cdc/#apply-async-writes). This server has none:
 
 ```bash
 curl --json '{
@@ -253,6 +253,6 @@ curl --json '{
 HTTP/1.1 400 Bad Request
 
 {
-  "error": {"code": "bad_request", "message": "Async mode needs a WAL, and this server has none"}
+  "error": {"code": "bad_request", "message": "Async mode needs a WAL or an async queue, and this server has none"}
 }
 ```
