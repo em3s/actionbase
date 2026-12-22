@@ -1,133 +1,79 @@
 # Actionbase
 
-**One database for user–user, user–item, and item–item interactions — precomputed at write time, served as simple lookups.**<br />
-**1M+ req/min in production at Kakao. Built on HBase.**
+**One database for user interactions: follows, likes, recent views, related items.**<br />
+**Counts and indexes are ready when you write. Reads are simple lookups.**
 
 [![CI](https://img.shields.io/github/actions/workflow/status/kakao/actionbase/continuous-integration.yml?label=ci&style=flat-square)](https://github.com/kakao/actionbase/actions/workflows/continuous-integration.yml) [![Release](https://img.shields.io/github/v/release/kakao/actionbase?label=release&style=flat-square)](https://github.com/kakao/actionbase/releases) [![License](https://img.shields.io/badge/license-Apache%202.0-blue?style=flat-square)](https://opensource.org/licenses/Apache-2.0) [![Docs](https://img.shields.io/badge/docs-kakao.github.io%2Factionbase-green?style=flat-square)](https://kakao.github.io/actionbase/)
 
-[Documentation](https://kakao.github.io/actionbase/) · [Path to open source](https://kakao.github.io/actionbase/project/path-to-open-source/) · [Why we built this](https://github.com/kakao/actionbase/issues/358) · [Production stories](https://kakao.github.io/actionbase/stories/kakaotalk-gift-wish/)
+[Documentation](https://kakao.github.io/actionbase/) | [API](https://kakao.github.io/actionbase/api-references/) | [Migrate to v4](https://kakao.github.io/actionbase/operations/migrate-to-v4/) | [Why we built this](https://github.com/kakao/actionbase/issues/358) | [Production stories](https://kakao.github.io/actionbase/stories/)
 
-## Why Actionbase
+## Why
 
-Follows, likes, recent views, related content — they are all **interaction data**. They look simple, but at scale, real-time counts, toggle consistency, and ordered relationship reads turn into bottlenecks, and teams end up rebuilding caches, indexes, and dual-write pipelines from scratch every time.
+Likes and follows look simple. At scale, teams keep rebuilding the same counters, caches and indexes for them. Actionbase does it once, for one shape: **who** did **what** to which **target**. It has served over a million requests per minute at Kakao, in the versions before v4 and on HBase.
 
-Actionbase consolidates these into **one database for interactions**. Every interaction is expressed in the same model — *source → action → target* — and the combination of source and target naturally yields three axes:
+v4 is a smaller rewrite. It keeps the stored rows, and needs one storage and nothing else.
 
-- **User–User (U2U)** — follow/unfollow, follower/following counts, timeline scans
-- **User–Item (U2I)** — likes/bookmarks, view history, bidirectional counters
-- **Item–Item (I2I)** — related products, similar-content graphs, and other precomputed item-to-item relations
-
-All three axes have run in production at Kakao at over 1M req/min since 2024.
-
-## Quick Start
-
-**1. Run**
+## Quick start
 
 ```bash
-docker run -it ghcr.io/kakao/actionbase:standalone
-```
-Runs server (port 8080) in the background, CLI (`actionbase>`) in the foreground.
-
-**2. Load sample data**
-
-```
-load preset likes
-```
-Loads metadata and 3 edges (a U2I example):
-```
-Alice --- likes ----> +--------+
-                      | Phone  |
-Bob ----- likes ----> +--------+
-      |
-      |               +--------+
-      +-- likes ----> | Laptop |
-                      +--------+
+docker run -p 8080:8080 ghcr.io/kakao/actionbase:standalone
 ```
 
-**3. Query** — Precomputed. Just read.
+```bash
+API=http://localhost:8080/v4/databases
 
-```
-get --source Alice --target Phone                # Alice → Phone
-scan --index recent --start Bob --direction OUT  # Bob → Laptop, Bob → Phone
-scan --index recent --start Phone --direction IN # Alice → Phone, Bob → Phone
-count --start Alice --direction OUT              # 1
-count --start Phone --direction IN               # 2
-```
+curl --json '{"database": "shop"}' $API
+curl --json '{
+  "collection": "likes",
+  "schema": {"type": "edge", "source": {"type": "string"}, "target": {"type": "string"}}
+}' $API/shop/collections
 
-<a href="https://kakao.github.io/actionbase/quick-start/">
-  <img src="website/public/images/quick-start/quickstart.svg" alt="Actionbase Quick Start Demo" />
-</a>
+curl --json '{
+  "operations": [{"op": "insert", "edge": {"version": 1, "source": "alice", "target": "phone"}}]
+}' $API/shop/collections/likes/edges
 
-See [Quick Start](https://kakao.github.io/actionbase/quick-start/) for more, or [Build Your Social Media App](https://kakao.github.io/actionbase/guides/build-your-social-media-app/) to go deeper.
-
-## How It Works
-
-- **At write time**: exact counts, consistent toggles, indexes, and aggregations are all precomputed.
-- **At read time**: precomputed results are read as-is. Read-path cost stays flat under load. Multi-hop traversals are expressed by composing the supported operations.
-
-Supported operations:
-
-* Edge lookups (GET, multi-get)
-* Edge counts (COUNT)
-* Indexed edge scans (SCAN; multi-start variant is SEEK)
-* Real-time aggregations (AGG)
-
-Planned:
-
-* Global TopK
-* Per-entity TopK
-
-## Architecture
-
-- **HBase** — durable storage for interactions; strong durability, horizontal scalability.
-- **Kafka** — WAL/CDC publication for recovery, replay, and downstream pipelines.
-- **JDBC metastore** — to be consolidated into HBase.
-
-```
-Client
-  │
-(REST API)
-  │
-Actionbase
-  ├──> HBase
-  │
-  ├──> JDBC
-  │
-  └──> Kafka ──> Downstream Pipelines
+curl "$API/shop/collections/likes/edges?source=alice&target=phone"   # does alice like the phone?
+curl "$API/shop/collections/likes/edges/count?target=phone"          # how many people do?
 ```
 
-Additional storage backends are planned for small to mid-size deployments.
+More in the [Quick Start](https://kakao.github.io/actionbase/quick-start/).
 
-## Codebase Overview
+## What it does
 
-* **core** — data model, mutation, query, encoding logic (Java, Kotlin)
-* **engine** — storage and messaging bindings (Kotlin)
-* **server** — REST API server (Kotlin, Spring WebFlux)
-* **pipeline** *(planned)* — bulk loading and CDC processing (Scala, Spark)
+- **Write**: insert, update and delete edges and vertices. The largest `version` wins, so late and repeated writes are safe.
+- **Read**: get, count, and scan in index order, from either end of an edge.
+- **Queue**: send, poll and commit messages in partitions.
+- **Log**: send every write (WAL) and change (CDC) to Kafka, HBase or S2, if you want.
 
-## When to Use It
+It does not do general graph queries, analytics or transactions across edges. If a single database handles your load, that is the better choice.
 
-- A single database or cache layer can no longer absorb your U2U/U2I/I2I traffic
-- Multiple teams keep rebuilding the same real-time counters, sync queues, and relationship scans
-- You need predictable read latency without read-time computation
+## Pick a storage
 
-If a single database can handle your workload, that's the better choice.
+| Storage | For                                                    |
+| ------- | ------------------------------------------------------ |
+| HBase   | Large services with many servers                       |
+| SlateDB | One server, on local disk or object storage            |
+| Redis   | Append-only edges and queues                           |
+| Memory  | Tests and trials                                       |
 
-## Current Status
+See [Storage Backends](https://kakao.github.io/actionbase/design/storage-backends/).
 
-Early open-source phase. The first release focuses on introducing core concepts and hands-on guides. Production installation, operations guides, and additional components will be released over time.
+## Code
+
+| Module                                             | What it is                                              |
+| -------------------------------------------------- | ------------------------------------------------------- |
+| `codec`                                            | Model, state and row encoding. Runs on Java 8 for Spark |
+| `engine`                                           | Definitions, mutations, queries and queues              |
+| `server`                                           | REST API on Spring WebFlux                              |
+| `storage-hbase`, `storage-slatedb`, `storage-redis` | Storage backends                                       |
+| `log-kafka`, `log-s2`                              | WAL and CDC. The HBase one is in `storage-hbase`        |
+| `cli`                                              | Command-line client, in Go                              |
 
 ## Contribute
 
-We welcome contributions. See our [Contributing Guide](CONTRIBUTING.md).
+See the [Contributing Guide](CONTRIBUTING.md) and the [Roadmap](ROADMAP.md). For questions and ideas, open an [issue](https://github.com/kakao/actionbase/issues).
 
-For questions, ideas, or feedback, open an [issue](https://github.com/kakao/actionbase/issues).
-
-## Learn More
-
-* [Documentation](https://kakao.github.io/actionbase/)
-* [Roadmap](ROADMAP.md)
-* [Actionbase at if(kakaoAI) 2024](https://www.youtube.com/watch?v=8-hVAFVHISE) (YouTube, Korean)
+There is also a talk: [Actionbase at if(kakaoAI) 2024](https://www.youtube.com/watch?v=8-hVAFVHISE) (YouTube, Korean).
 
 ## License
 

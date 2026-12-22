@@ -5,143 +5,75 @@ sidebar:
   order: 3
 ---
 
-Mutations insert, update, and delete edges. The process ensures consistency, durability, and write-time optimization.
+A mutation inserts, updates or deletes one edge or vertex. For requests and results, see the [Mutation API](/api-references/mutation/).
 
-See [Core Concepts](/design/concepts/) for background.
-
-## Mutation Flow
+## What a write does
 
 ```mermaid
 flowchart TD
-    Request([Mutation Request<br/>with Event, Operation]) --> WAL[Write WAL]
-    WAL --> Lock[Acquire Lock]
-    Lock --> Read[Read State<br/>from storage]
-    Read --> Modify{State exists?}
-    Modify -->|Yes| ApplyEvent[Apply Event]
-    Modify -->|No| InitialState[Initial State]
-    InitialState --> ApplyEvent
-    ApplyEvent --> ComputeAdditionalInfo[Compute Index, Count<br/>based on changed States]
-    ComputeAdditionalInfo --> Write[Write State with AdditionalInfo<br/>to storage]
-    Write --> Release[Release Lock]
-    Release --> CDC[Write CDC]
-    CDC --> Response([Response])
+    Request([Operations]) --> Check[Check all against the schema]
+    Check --> WAL[Append to the WAL, if there is one]
+    WAL -->|async| Queued([queued])
+    WAL -->|sync| Lock[Lock the key]
+    Lock --> Read[Read the state]
+    Read --> Next[Work out the next state]
+    Next --> Write[Write state, indexes and counts]
+    Write --> CDC[Append to the CDC, if there is one]
+    CDC --> Release[Release the lock]
+    Release --> Response([Results])
 ```
 
-## Mutation Request
+- A key is `source` and `target` for an edge, and `id` for a multi edge or a vertex.
+- Operations on the same key in one request run in order, under one lock. Different keys run side by side.
+- A write that cannot get its lock within 5 seconds fails. A lock left by a crashed server is cleared after 60 seconds.
 
-A mutation request contains:
+[Immutable edges](/design/schema/#immutable-edges) skip the lock, the read and the CDC.
 
-- **Event**: The data change (e.g., new property values, edge creation)
-- **Operation**: Insert, Update, or Delete
+## Versions decide
 
-## Mutation Process
-
-### 1. Write WAL
-
-Mutation is written to WAL before changes are made. Enables recovery and replay.
-
-In production, Kafka is used as WAL backend.
-
-### 2. Acquire Lock
-
-Prevents concurrent modifications:
-
-- **Unique edges**: Lock on (source, target)
-- **Multi edges**: Lock on edge ID
-
-### 3. Read State
-
-Read current state from storage—properties, timestamps, metadata.
-
-### 4. Apply Event
-
-Transition state based on operation and client timestamp. See [State Transitions](#state-transitions) for details.
-
-### 5. Compute Indexes and Counters
-
-Based on changed state:
-
-- **Indexes**: Delete old, create new
-- **Counters**: Increment or decrement
-
-### 6. Write to Storage
-
-State, indexes, and counters written atomically.
-
-### 7. Release Lock
-
-Lock released after write.
-
-### 8. Write CDC
-
-Mutation recorded in CDC (Kafka in production). Resulting state available for downstream systems.
-
-## State Transitions
-
-Edges transition between states based on operations (INSERT, DELETE). Each event carries a client timestamp, and Actionbase uses these timestamps to compute the correct final state—even for out-of-order arrivals and duplicate requests (idempotent).
-
-See [`State.transit`](https://github.com/kakao/actionbase/blob/main/core/src/main/kotlin/com/kakao/actionbase/core/state/StateExtensions.kt) for implementation.
-
-### Diagram
+Each operation carries a `version`, normally the time of the action. The state comes from the versions, not from the order of arrival.
 
 ```mermaid
 flowchart LR
-    INITIAL[["INITIAL: No Edge"]]
-    ACTIVE(["ACTIVE: Edge Exists"])
-    INACTIVE["INACTIVE: Edge Deleted"]
+    NONE[["No edge"]]
+    ACTIVE(["Edge exists"])
+    DELETED["Edge deleted"]
 
-    INITIAL -->|"INSERT / +1"| ACTIVE
-    INACTIVE -->|"INSERT / +1"| ACTIVE
-    ACTIVE -->|"DELETE / -1"| INACTIVE
+    NONE -->|"insert, count +1"| ACTIVE
+    DELETED -->|"newer insert, count +1"| ACTIVE
+    ACTIVE -->|"newer delete, count -1"| DELETED
 ```
 
+alice likes at 100, unlikes at 200 and likes again at 300. The unlike arrives last:
+
+| Arrives  | Version | Edge   | Count |
+| -------- | ------- | ------ | ----- |
+| `insert` | 100     | Exists | 1     |
+| `insert` | 300     | Exists | 1     |
+| `delete` | 200     | Exists | 1     |
+
+The result is the same in any order, and sending a write twice does no harm. So it is safe to retry with the same `version`.
+
+Properties have versions too. An `update` changes only the ones it names, and an older one cannot undo a newer one.
+
 <details>
-<summary>Full state transition diagram</summary>
+<summary>All state transitions</summary>
 
-![Full State Transition Diagram](/images/design/mutation-state-transitions.svg)
-
-[Edit on PlantUML](https://www.plantuml.com/plantuml/uml/VPAnRiCW48PtdkAaRbLHcvKXYXKOaAoeIjmkYGTgKpKgmPKDxUlNLiw94JQJBOxlkn-uJUTKw_p5aFx7QP0xMSWi1mQgSkTVpS2UnrgsBUIxc9HSw_MDYwgVodIQaEDZ2PIk9-R3q9AGSO4U7pwCroLTtpiqFwm73c9VdAogAWQhanqQ-Ox1TY-oGl2HHtc0lhtoVWkYBtTKybnC-xQwBcEQYrp4zBZE2S7TwU0HZwbuWAlg6_bq-fZ7_4zrurpY6F0CLlz1qmuVZbAw2ayrOrNTrzKwxsnC3GltI-Gkl22Ck71FGK2PUkxGEec8fT1x3Rau0_4Zf8Se8KXDqG9EDjhM_cB-0G00)
+![All state transitions](/images/design/mutation-state-transitions.svg)
 
 </details>
 
-### Example: Out-of-Order Events
+## What you can count on
 
-Alice's actions: like(t=100) → unlike(t=200) → like(t=300)
+| Promise                           | Because                                                           |
+| --------------------------------- | ----------------------------------------------------------------- |
+| No lost updates on a key          | One write at a time holds its lock                                |
+| Late and repeated writes are safe | The largest version wins                                          |
+| Writes can be replayed            | The [WAL](/operations/wal-cdc/) has each one before it is applied |
 
-Events arrive out of order: like(t=100) → like(t=300) → unlike(t=200)
+Whether state, indexes and counts are stored all together or not at all depends on the [storage](/design/storage-backends/). There is no transaction across keys.
 
-| #   | Event Arrives  | State            | Count Change | Total |
-| --- | -------------- | ---------------- | ------------ | ----- |
-| 1   | like (t=100)   | INITIAL → ACTIVE | +1           | 1     |
-| 2   | like (t=300)   | ACTIVE → ACTIVE  | 0            | 1     |
-| 3   | unlike (t=200) | ACTIVE → ACTIVE  | 0            | 1     |
+## Next steps
 
-Final state: **ACTIVE**, count: **1** — same result regardless of arrival order.
-
-## Write-Time Optimization
-
-During mutations, Actionbase pre-computes:
-
-| Structure   | Purpose            | Query Type |
-| ----------- | ------------------ | ---------- |
-| EdgeState   | Current edge state | GET        |
-| EdgeIndex   | Sorted entries     | SCAN       |
-| EdgeCounter | Aggregated counts  | COUNT      |
-
-Reads use simple GET, COUNT, SCAN without query-time computation.
-
-## Consistency Guarantees
-
-| Mechanism         | Guarantee                                 |
-| ----------------- | ----------------------------------------- |
-| Locking           | Prevents concurrent modifications         |
-| Atomic Writes     | State and indexes written together        |
-| WAL               | Durability and recovery                   |
-| Read-Modify-Write | Mutations based on latest state           |
-| State Transitions | Correct final state despite event arrival |
-| Idempotency       | Replay produces same result               |
-
-## Next Steps
-
-- [Query](/design/query/): Read pre-computed data
-- [Mutation API](/api-references/mutation/): API reference
+- [Query](/design/query/): read the data
+- [Mutation API](/api-references/mutation/): requests and results

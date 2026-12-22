@@ -1,72 +1,100 @@
 ---
 title: Storage Backends
-description: Understanding storage backends in Actionbase
+description: Choosing and configuring a storage backend
 sidebar:
   order: 6
 ---
 
-Actionbase abstracts storage through a minimal interface called `Datastore`. Different backends can be integrated.
+A server keeps everything in one storage: definitions, state, indexes and counts. Pick the one that fits.
 
-## Required Operations
+|                               | HBase                        | SlateDB                               | Redis                        | Memory             |
+| ----------------------------- | ---------------------------- | ------------------------------------- | ---------------------------- | ------------------ |
+| Good for                      | Large services               | Small and medium services, one server | Append-only data and queues  | Tests and trials   |
+| Collection types              | All                          | All                                   | `immutableEdge` and queues   | All                |
+| Servers                       | Many                         | One                                   | Many                         | One                |
+| Data lives in                 | An HBase cluster             | Local disk or object storage          | One Redis server             | The process        |
+| Survives a restart            | Yes                          | Yes                                   | As your Redis is set up      | No                 |
+| A write is all or nothing     | Per row only                 | Yes                                   | Yes                          | Yes                |
+| Lock                          | A row in HBase               | Inside the process                    | Not needed                   | Inside the process |
+| Can also hold the WAL and CDC | Yes                          | No                                    | No                           | No                 |
+| Image                         | `actionbase:<version>-hbase` | `actionbase:<version>-slatedb`        | `actionbase:<version>-redis` | In every image     |
 
-A storage backend must support:
+All of them use the same [keys and values](/internals/encoding/).
 
-| Operation      | Description                                |
-| -------------- | ------------------------------------------ |
-| get            | Retrieve value(s) by key(s)                |
-| delete         | Delete a value by key                      |
-| scan           | Range scan with prefix, start, stop, limit |
-| checkAndMutate | Atomic check-and-mutate for consistency    |
-| batch          | Batch mutations (optional, recommended)    |
+HBase writes the rows of one edge as a batch, and a batch can fail halfway. If you get an `error`, send the write again. Kakao also [checks the rows from time to time](/stories/how-we-survived/hbase-consistency/).
 
-## Supported Backends
+## Configure
+
+There is no default storage. Without `actionbase.storage.type`, the server does not start.
+
+| Setting                           | Meaning                                                              | Default             |
+| --------------------------------- | -------------------------------------------------------------------- | ------------------- |
+| `actionbase.storage.type`         | `hbase`, `slatedb`, `redis` or `memory`                              | None                |
+| `actionbase.storage.options`      | Options of that storage                                              | None                |
+| `actionbase.storage.system-table` | The table for definitions                                            | `actionbase.system` |
+| `actionbase.role`                 | `all`, `data` or `control`. Storage for one server only allows `all` | `all`               |
+| `actionbase.refresh-every`        | How often to read the definitions made by other servers              | `10s`               |
+
+These are Spring Boot settings. Put them in `application.yaml`, or pass them as arguments like `--actionbase.storage.type=memory`.
+
+A collection or queue goes to the table `actionbase.data`, unless its definition names another `storage`.
 
 ### HBase
 
-Production backend. Distributed, scalable NoSQL on HDFS.
+The options are HBase and Hadoop client settings, as they are.
 
-| Characteristic         | Description                           |
-| ---------------------- | ------------------------------------- |
-| Horizontal Scalability | Shards data across nodes              |
-| Strong Durability      | Data replicated across nodes          |
-| Low-latency Access     | Optimized for random reads and writes |
+```yaml
+actionbase:
+  storage:
+    type: hbase
+    options:
+      hbase.zookeeper.quorum: zk1.example.com,zk2.example.com
+      hbase.zookeeper.property.clientPort: 2181
+```
 
-HBase requires expertise when used directly (row key design, region splitting, cluster management). Actionbase provides a higher-level abstraction with interaction-specific features (State/Index/Count).
+Missing tables are created. Existing ones are used as they are. See [HBase](/operations/hbase/).
 
-See [HBase Operations](/operations/hbase/).
+### SlateDB
+
+`url` is a folder or a bucket. Only one server may use it at a time.
+
+```yaml
+actionbase:
+  storage:
+    type: slatedb
+    options:
+      url: s3://my-bucket/actionbase # or file:///data/actionbase
+```
+
+For S3, give the region and the credentials in the usual environment variables, such as `AWS_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. They are not options.
+
+### Redis
+
+```yaml
+actionbase:
+  storage:
+    type: redis
+    options:
+      url: redis://localhost:6379
+```
+
+- Other types than `immutableEdge` need a read before each write, which this storage does not support. Creating such a collection returns `400`.
+- Redis Cluster is not supported.
+- Redis can lose its last writes in a crash. To keep every write that was answered, set `appendonly yes` and `appendfsync always` in Redis.
 
 ### Memory
 
-In-memory backend for development and testing.
+```yaml
+actionbase:
+  storage:
+    type: memory
+```
 
-| Characteristic | Description               |
-| -------------- | ------------------------- |
-| Easy Setup     | No configuration required |
-| No Persistence | Data lost on server stop  |
+## Add your own
 
-Ideal for local development and prototyping.
+A storage has five operations: `get`, `scan`, `write` (a batch of puts, deletes and increments), `putIfAbsent` and `deleteIfEquals`. Implement `Storage` and `StorageProvider`, register the provider with Java's `ServiceLoader`, and run the shared `StorageContract` test against it.
 
-## How Actionbase Uses Storage
+## Next steps
 
-| Actionbase Operation | Storage Operation | Data Structure        |
-| -------------------- | ----------------- | --------------------- |
-| Get Query            | get               | EdgeState             |
-| Scan Query           | scan              | EdgeIndex             |
-| Count Query          | get               | EdgeCounter           |
-| Mutation (lock)      | checkAndMutate    | Lock                  |
-| Mutation (write)     | batch / put       | State, Index, Counter |
-| Mutation (cleanup)   | delete            | Old indexes           |
-
-## Choosing a Backend
-
-| Backend | Use Case    |
-| ------- | ----------- |
-| HBase   | Production  |
-| Memory  | Development |
-
-Lighter backends are planned for smaller deployments.
-
-## Next Steps
-
-- [Data Encoding](/internals/encoding/): How data is encoded
-- [HBase Operations](/operations/hbase/): HBase configuration
+- [Encoding](/internals/encoding/): how rows are stored
+- [WAL and CDC](/operations/wal-cdc/): logs of writes and changes

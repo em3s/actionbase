@@ -1,0 +1,122 @@
+---
+title: Migrate to v4
+description: Move from v3 to v4 without moving data
+sidebar:
+  order: 2
+---
+
+v4 reads and writes the same HBase rows as v2 and v3. You register the definitions again, switch your apps to the new API, and leave the data where it is.
+
+v4 has no v2 or v3 endpoints. Plan to switch the servers and all of their apps at once.
+
+## What is gone
+
+| Gone                              | Instead                                                     |
+| --------------------------------- | ----------------------------------------------------------- |
+| v2 API (`/graph/v2`)              | The v4 API                                                  |
+| Aggregations (`agg`) and `groups` | Send the [CDC](/operations/wal-cdc/) to an analytics system |
+| `seek` and `caches`               | One [scan](/api-references/query/#scan) per node            |
+| Queries with several steps        | One request per step from your app                          |
+| Prepared queries                  | Keep the query in your app                                  |
+| `total` in a scan                 | [Count](/api-references/query/#count)                       |
+| Admin APIs                        | The tools of your storage                                   |
+| Metadata in MySQL                 | Kept in the storage                                         |
+
+The rows of `groups` and `caches` stay in HBase, but v4 neither reads nor updates them.
+
+## Paths
+
+`...` stands for `/graph/v3/databases/{database}/tables/{table}` in v3, and for `/v4/databases/{database}/collections/{collection}` in v4.
+
+| v3                                                          | v4                                                |
+| ----------------------------------------------------------- | ------------------------------------------------- |
+| `/graph/v3/databases`                                       | `/v4/databases`                                   |
+| `/graph/v3/databases/{database}/aliases`                    | `/v4/databases/{database}/aliases`                |
+| `POST .../edges`                                            | `POST .../edges`                                  |
+| `POST .../edges/sync`                                       | `POST .../edges?mode=sync`                        |
+| `POST .../multi-edges`, `POST .../multi-edges/sync`         | The same as for edges                             |
+| `POST .../vertices`, `POST .../vertices/sync`               | `POST .../vertices`                               |
+| `GET .../edges/get?source=a&target=b`, `POST .../edges/get` | `GET .../edges?source=a&target=b`                 |
+| `GET .../multi-edges/ids`, `POST .../multi-edges/ids`       | `GET .../edges?ids=1,2`, `POST .../edges/find`    |
+| `GET .../vertices/get`                                      | `GET .../vertices?ids=a,b`                        |
+| `GET .../edges/scan/{index}?start=a&direction=OUT`          | `GET .../indexes/{index}/edges?source=a`          |
+| `GET .../edges/scan/{index}?start=b&direction=IN`           | `GET .../indexes/{index}/edges?target=b`          |
+| `DELETE .../edges/scan/{index}`                             | `DELETE .../indexes/{index}/edges`                |
+| `GET .../edges/count`, `GET .../edges/counts`               | `GET .../edges/count?source=a,b` or `?target=a,b` |
+
+For queues, `...` stands for `/queue/v1/namespaces/{namespace}/queues/{queue}` in v3, and for `/v4/databases/{database}/queues/{queue}` in v4.
+
+| v3                                                   | v4                                                       |
+| ---------------------------------------------------- | -------------------------------------------------------- |
+| `PUT .../enable`, `PUT .../disable`                  | `PUT ...` with `{"active": true}` or `{"active": false}` |
+| `GET .../partitions`                                 | `partitions` in `GET ...`                                |
+| `POST .../messages`                                  | `POST .../messages`                                      |
+| `GET .../partitions/{partition}/poll?offset=`        | `GET .../partitions/{partition}/messages?after=`         |
+| `DELETE .../partitions/{partition}/messages?offset=` | `DELETE .../partitions/{partition}/messages?until=`      |
+
+## Words
+
+| v2                  | v3                                | v4                                                |
+| ------------------- | --------------------------------- | ------------------------------------------------- |
+| `service`           | `database`                        | `database`                                        |
+| `label`             | `table`                           | `collection`                                      |
+| `src`, `tgt`        | `source`, `target`                | `source`, `target`                                |
+| `ts`                | `version`                         | `version`                                         |
+| `fields`            | `properties`                      | `properties`                                      |
+| `dirType`           | `direction`                       | `direction`                                       |
+| `indices`           | `indexes`                         | `indexes`                                         |
+| `desc`              | `comment`                         | `description`                                     |
+| `INDEXED`, `HASH`   | `EDGE`                            | `edge`                                            |
+| `MULTI_EDGE`        | `MULTI_EDGE`                      | `multiEdge`                                       |
+| `IMMUTABLE_INDEXED` | `IMMUTABLE_EDGE`                  | `immutableEdge`                                   |
+|                     | `mutations[].type: "INSERT"`      | `operations[].op: "insert"`                       |
+|                     | `offset`, `hasNext`               | `cursor`, `nextCursor` (`null` at the end)        |
+|                     | `ranges`, `filters`               | `range`, `filter`, with the same `field:op:value` |
+|                     | `storage: "datastore://ns/table"` | `storage: "ns.table"` (default `actionbase.data`) |
+
+All fixed values are in lower case now, such as `out`, `desc` and `created`. Errors have [one shape](/api-references/#errors).
+
+## Steps
+
+You need the v4 [CLI](/operations/cli/) and the HBase image of v4.
+
+1. **Export** the definitions. This only reads from v3.
+
+   ```bash
+   actionbase metadata export --from http://old-server:8080 > metadata.yaml
+   ```
+
+   What v4 cannot hold is listed on standard error: groups, caches, prepared queries, and names that v4 refuses. Settle these before you go on.
+
+2. **Try** the whole move on a test cluster, with the apps on the v4 API.
+
+3. **Stop writes** to v3, and let the consumer of its WAL finish. v4 does not read the old WAL. If definitions changed since the first step, export again.
+
+4. **Start v4** on the same HBase, with the same connection settings. It adds only its own system table. See [HBase](/operations/hbase/).
+
+5. **Import** the definitions. Look at the dry run first.
+
+   ```bash
+   actionbase metadata import --to http://new-server:8080 --dry-run metadata.yaml
+   actionbase metadata import --to http://new-server:8080 metadata.yaml
+   ```
+
+   Names must stay the same, because row keys are made from them. It is safe to run the import again: it skips what is the same and never overwrites what differs.
+
+6. **Check** that get, count and scan return the same as v3 for some nodes you know.
+
+7. **Switch** the apps to v4 and allow writes again.
+
+Consumers of the WAL and CDC must change too. The [records](/operations/wal-cdc/) have a new form.
+
+## Going back
+
+Before the first write on v4, you can simply switch the apps back.
+
+After that, v3 can still read the state, index and count rows that v4 wrote. But keep in mind:
+
+- v4 did not update the rows of `groups` and `caches`. In v3, `agg` and `seek` give wrong answers for what changed since the switch.
+- Collections, properties and queues made on v4 are not in the metadata of v3.
+- The WAL and CDC records of v4 cannot be read by the consumers of v3.
+
+Keep the v3 servers and their MySQL until you are sure.
