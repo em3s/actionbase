@@ -8,11 +8,12 @@ import com.kakao.actionbase.codec.Row
 import com.kakao.actionbase.codec.Schema
 import com.kakao.actionbase.codec.State
 import com.kakao.actionbase.codec.Vertex
-import com.kakao.actionbase.codec.conditions
 import com.kakao.actionbase.codec.cursor
+import com.kakao.actionbase.codec.filters
 import com.kakao.actionbase.codec.key
 import com.kakao.actionbase.codec.node
 import com.kakao.actionbase.codec.range
+import com.kakao.actionbase.codec.ranges
 import com.kakao.actionbase.engine.Catalog
 import com.kakao.actionbase.engine.Collection
 import com.kakao.actionbase.engine.NotFound
@@ -48,7 +49,7 @@ class Queries(
         with(database, name) {
             require(schema is Schema.Edge) { "Only edges can be read by source and target" }
             states(sources.flatMap { source -> targets.map { schema.key(source = source, target = it) } })
-                .map { found -> Edges(found.map { (key, state) -> layout.edge(key, state) }.matching(schema.conditions(filter))) }
+                .map { found -> Edges(found.map { (key, state) -> layout.edge(key, state) }.matching(schema.filters(filter))) }
         }
 
     fun edges(
@@ -60,7 +61,7 @@ class Queries(
         with(database, name) {
             require(schema is Schema.MultiEdge) { "Only multi edges can be read by id" }
             states(ids.map { schema.key(id = it) })
-                .map { found -> Edges(found.map { (key, state) -> layout.edge(key, state) }.matching(schema.conditions(filter))) }
+                .map { found -> Edges(found.map { (key, state) -> layout.edge(key, state) }.matching(schema.filters(filter))) }
         }
 
     fun vertices(
@@ -71,7 +72,7 @@ class Queries(
     ): Mono<Vertices> =
         with(database, name) {
             require(schema is Schema.Vertex) { "'$collection' does not store vertices" }
-            schema.conditions(filter).let { conditions ->
+            schema.filters(filter).let { conditions ->
                 states(ids.map { schema.key(id = it) }).map { found ->
                     Vertices(found.map { (key, state) -> layout.vertex(key, state) }.filter { it.properties.match(conditions) })
                 }
@@ -112,10 +113,10 @@ class Queries(
             checkDirection(direction)
             (schema.indexes.find { it.name == index } ?: throw NotFound("Index '$index' does not exist")).let { found ->
                 schema.node(node, direction).let { start ->
-                    layout.range(found, start, direction, schema.conditions(range), cursor?.let(::decode)).let { keys ->
+                    layout.range(found, start, direction, schema.ranges(range), cursor?.let(::decode)).let { keys ->
                         tables.of(this).scan(keys.start, keys.stop, limit + 1).map { rows ->
                             Edges(
-                                rows.take(limit).map(layout::decodeEdge).matching(schema.conditions(filter)),
+                                rows.take(limit).map(layout::decodeEdge).matching(schema.filters(filter)),
                                 rows.nextCursor(limit) { layout.cursor(found, start, direction, it) },
                             )
                         }

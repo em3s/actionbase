@@ -22,11 +22,18 @@ data class Condition(
         }
 }
 
-fun Schema.conditions(text: String?): List<Condition> =
+fun Schema.ranges(text: String?): List<Condition> = conditions(text, ::typeInIndex)
+
+fun Schema.filters(text: String?): List<Condition> = conditions(text, ::typeOf)
+
+private fun conditions(
+    text: String?,
+    typeOf: (String) -> Type,
+): List<Condition> =
     text.orEmpty().split(";").filter { it.isNotBlank() }.map { condition ->
         condition.split(":", limit = 3).let { parts ->
             require(parts.size == 3) { "A condition looks like field:op:value, got '$condition'" }
-            Condition(parts[0], comparison(parts[1]), values(parts[0], parts[1], parts[2]))
+            Condition(parts[0], comparison(parts[1]), values(parts[0], parts[1], parts[2], typeOf(parts[0])))
         }
     }
 
@@ -75,16 +82,17 @@ object ByteOrder : Comparator<ByteArray> {
             ?: a.size.compareTo(b.size)
 }
 
-private fun Schema.values(
+private fun values(
     field: String,
     operator: String,
     text: String,
+    type: Type,
 ): List<Any> =
     when (comparison(operator)) {
         Comparison.IN -> text.split(",")
         Comparison.BT -> text.split(",").also { require(it.size == 2) { "bt needs two values, got '$text'" } }
         else -> listOf(text)
-    }.map { typeOf(field).cast(field, it) }
+    }.map { type.cast(field, it) }
 
 private fun comparison(name: String): Comparison =
     requireNotNull(Comparison.values().find { it.name.equals(name, ignoreCase = true) }) { "Unknown operator '$name'" }
