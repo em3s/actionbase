@@ -3,6 +3,8 @@ package com.kakao.actionbase.engine.storage
 import com.kakao.actionbase.codec.timeOf
 import com.kakao.actionbase.codec.timestamp
 import com.kakao.actionbase.engine.Unavailable
+import com.kakao.actionbase.engine.ulid
+import org.slf4j.LoggerFactory
 import reactor.core.publisher.Mono
 import java.time.Duration
 
@@ -14,7 +16,13 @@ class Locks(
         table: Table,
         key: ByteArray,
         action: () -> Mono<T>,
-    ): Mono<T> = Mono.usingWhen(acquire(table, key), { action() }, { table.deleteIfEquals(key, it) })
+    ): Mono<T> =
+        Mono.usingWhen(acquire(table, key), { action() }) { token ->
+            table
+                .deleteIfEquals(key, token)
+                .doOnError { log.warn("Lock was not released, it expires in {}: {}", expiry, it.toString()) }
+                .onErrorReturn(false)
+        }
 
     private fun acquire(
         table: Table,
@@ -30,7 +38,8 @@ class Locks(
         key: ByteArray,
     ): Mono<ByteArray> =
         Mono.defer {
-            timestamp(System.currentTimeMillis()).let { token -> table.putIfAbsent(key, token).filter { it }.map { token } }
+            val token = timestamp(System.currentTimeMillis()) + ulid().toByteArray()
+            table.putIfAbsent(key, token).filter { it }.map { token }
         }
 
     private fun clearExpired(
@@ -42,6 +51,10 @@ class Locks(
             .filter { it.isNotEmpty() && System.currentTimeMillis() - timeOf(it.first().value) > expiry.toMillis() }
             .flatMap { table.deleteIfEquals(key, it.first().value) }
             .then(Mono.empty())
+
+    private companion object {
+        val log = LoggerFactory.getLogger(Locks::class.java)
+    }
 }
 
 private val RETRY = Duration.ofMillis(50)

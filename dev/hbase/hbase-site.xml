@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<configuration>
+  <property><name>hbase.rootdir</name><value>file:///data/hbase</value></property>
+  <property><name>hbase.zookeeper.property.dataDir</name><value>/data/zookeeper</value></property>
+  <property><name>hbase.zookeeper.property.clientPortAddress</name><value>0.0.0.0</value></property>
+  <property><name>hbase.unsafe.stream.capability.enforce</name><value>false</value></property>
+  <property><name>hbase.master.hostname</name><value>localhost</value></property>
+  <property><name>hbase.regionserver.hostname</name><value>localhost</value></property>
+  <property><name>hbase.master.ipc.address</name><value>0.0.0.0</value></property>
+  <property><name>hbase.regionserver.ipc.address</name><value>0.0.0.0</value></property>
+</configuration>

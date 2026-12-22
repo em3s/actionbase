@@ -23,6 +23,7 @@ dependencies {
 
 tasks.test {
     inputs.dir("$rootDir/website/src/content/docs")
+    systemProperty("storage", providers.gradleProperty("storage").getOrElse("memory"))
     inputs.file("$rootDir/website/public/AGENTS.md")
     systemProperties(providers.systemPropertiesPrefixedBy("actionbase.").get())
 }

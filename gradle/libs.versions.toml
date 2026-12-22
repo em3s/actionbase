@@ -2,6 +2,7 @@
 kotlin = "2.5.0"
 spring-boot = "4.2.1"
 spotless = "8.12.0"
+hadoop = "3.5.0"
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
@@ -26,6 +27,9 @@ jackson2-yaml = "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.21.1
 jackson2-kotlin = "com.fasterxml.jackson.module:jackson-module-kotlin:2.21.1"
 junit5 = "org.junit.jupiter:junit-jupiter:5.14.3"
 junit5-launcher = "org.junit.platform:junit-platform-launcher:1.14.3"
+hbase = "org.apache.hbase:hbase-shaded-client-byo-hadoop:2.6.7-hadoop3"
+hadoop-api = { module = "org.apache.hadoop:hadoop-client-api", version.ref = "hadoop" }
+hadoop-runtime = { module = "org.apache.hadoop:hadoop-client-runtime", version.ref = "hadoop" }
 slatedb = "io.slatedb:slatedb-uniffi:0.18.1"
 jna = "net.java.dev.jna:jna:5.18.1"
 lettuce = { module = "io.lettuce:lettuce-core" }
