@@ -17,7 +17,7 @@ class Engine(
     private val wal: Log = NoLog,
     private val cdc: Log = NoLog,
     private val systemTable: String = "actionbase.system",
-    refreshEvery: Duration = Duration.ofSeconds(10),
+    refreshEvery: Duration = Duration.ofMinutes(1),
 ) : AutoCloseable {
     private val system = storage.create(systemTable).block().let { storage.table(systemTable) }
     private val locks = Locks()

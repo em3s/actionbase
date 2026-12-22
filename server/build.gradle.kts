@@ -13,6 +13,8 @@ dependencies {
     implementation(libs.spring.webflux)
     implementation(libs.spring.actuator)
     runtimeOnly(libs.prometheus)
+    runtimeOnly(project(":log-kafka"))
+    runtimeOnly(project(":log-s2"))
     providers
         .gradleProperty("storage")
         .orNull
