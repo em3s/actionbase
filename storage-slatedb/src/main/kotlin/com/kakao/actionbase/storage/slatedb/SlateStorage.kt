@@ -24,21 +24,15 @@ import java.util.concurrent.ConcurrentHashMap
 class SlateStorageProvider : StorageProvider {
     override val type = "slatedb"
 
-    override fun open(options: Map<String, String>): Storage =
-        URI(requireNotNull(options["url"]) { "Storage 'slatedb' needs options.url, such as s3://bucket/actionbase" })
-            .also { loadLibrary() }
-            .let { url -> open(url.path.trim('/'), ObjectStore.resolve("${url.resolve("/")}")) }
+    override fun open(options: Map<String, String>): Storage {
+        val url = URI(requireNotNull(options["url"]) { "Storage 'slatedb' needs options.url, such as s3://bucket/actionbase" })
+        val library = Native.extractFromResourcePath("slatedb_uniffi", Db::class.java.classLoader)
+        System.setProperty("uniffi.component.slatedb.libraryOverride", library.absolutePath)
 
-    private fun open(
-        path: String,
-        store: ObjectStore,
-    ): Storage = DbBuilder(path, store).apply { withMergeOperator(Sum) }.use { SlateStorage(store, it.build().join()) }
-
-    private fun loadLibrary() {
-        System.setProperty(
-            "uniffi.component.slatedb.libraryOverride",
-            Native.extractFromResourcePath("slatedb_uniffi", Db::class.java.classLoader).absolutePath,
-        )
+        val store = ObjectStore.resolve("${url.resolve("/")}")
+        val builder = DbBuilder(url.path.trim('/'), store)
+        builder.withMergeOperator(Sum)
+        return SlateStorage(store, builder.use { it.build().join() })
     }
 }
 
@@ -89,7 +83,17 @@ class SlateTable(
         Mono
             .just(writes)
             .filter { it.isNotEmpty() }
-            .flatMap { Mono.fromFuture { batch(it).use(db::write) } }
+            .map { all ->
+                val batch = WriteBatch()
+                all.forEach {
+                    when (it) {
+                        is Write.Put -> batch.put(prefix + it.key, it.value)
+                        is Write.Delete -> batch.delete(prefix + it.key)
+                        is Write.Increment -> batch.merge(prefix + it.key, counter(it.delta))
+                    }
+                }
+                batch
+            }.flatMap { batch -> Mono.fromFuture { batch.use(db::write) } }
             .flatMap { written -> Mono.fromFuture { written.awaitDurable() }.doFinally { written.close() } }
 
     override fun putIfAbsent(
@@ -100,25 +104,15 @@ class SlateTable(
     override fun deleteIfEquals(
         key: ByteArray,
         value: ByteArray,
-    ): Mono<Boolean> = locks.deleteIfEquals(key, value).filter { it }.switchIfEmpty(deleteStored(key, value))
-
-    private fun deleteStored(
-        key: ByteArray,
-        value: ByteArray,
     ): Mono<Boolean> =
-        get(listOf(key))
-            .filter { rows -> rows.any { it.value.contentEquals(value) } }
-            .flatMap { write(listOf(Write.Delete(key))).thenReturn(true) }
-            .defaultIfEmpty(false)
-
-    private fun batch(writes: List<Write>): WriteBatch = WriteBatch().apply { writes.forEach { add(it) } }
-
-    private fun WriteBatch.add(write: Write) =
-        when (write) {
-            is Write.Put -> put(prefix + write.key, write.value)
-            is Write.Delete -> delete(prefix + write.key)
-            is Write.Increment -> merge(prefix + write.key, counter(write.delta))
-        }
+        locks
+            .deleteIfEquals(key, value)
+            .filter { it }
+            .switchIfEmpty(
+                get(listOf(key))
+                    .filter { rows -> rows.any { it.value.contentEquals(value) } }
+                    .flatMap { write(listOf(Write.Delete(key))).thenReturn(true) },
+            ).defaultIfEmpty(false)
 }
 
 private object Sum : MergeOperator {
@@ -126,5 +120,8 @@ private object Sum : MergeOperator {
         key: ByteArray,
         existing: ByteArray?,
         operand: ByteArray,
-    ): ByteArray = counter((existing?.let(::countOf) ?: 0) + countOf(operand))
+    ): ByteArray {
+        val before = if (existing == null) 0 else countOf(existing)
+        return counter(before + countOf(operand))
+    }
 }
