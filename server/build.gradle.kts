@@ -18,3 +18,8 @@ dependencies {
     testImplementation(libs.spring.test)
     testRuntimeOnly(libs.junit.launcher)
 }
+
+tasks.test {
+    inputs.dir("$rootDir/website/src/content/docs")
+    systemProperties(providers.systemPropertiesPrefixedBy("actionbase.").get())
+}

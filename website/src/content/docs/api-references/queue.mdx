@@ -1,455 +1,156 @@
 ---
-title: Queue API Reference
-description: queue/v1 API reference
+title: Queue API
+description: Define queues, and send, poll and commit messages
 sidebar:
   order: 4
-tableOfContents:
-  maxHeadingLevel: 2
 ---
 
-import { Aside } from '@astrojs/starlight/components';
+This page continues from [Query](/api-references/query/). For the ideas behind it, see [Queue](/design/queue/).
 
-<Aside type="caution">
-  Authentication is not enforced. See [API References](/api-references/#authentication).
-</Aside>
+| Endpoint                                                                         | What it does             |
+| -------------------------------------------------------------------------------- | ------------------------ |
+| `POST /v4/databases/{database}/queues`                                           | Create a queue           |
+| `GET /v4/databases/{database}/queues`                                            | List queues              |
+| `GET /v4/databases/{database}/queues/{queue}`                                    | Get a queue              |
+| `PUT /v4/databases/{database}/queues/{queue}`                                    | Change a queue           |
+| `DELETE /v4/databases/{database}/queues/{queue}`                                 | Delete an inactive queue |
+| `POST /v4/databases/{database}/queues/{queue}/messages`                          | Send messages            |
+| `GET /v4/databases/{database}/queues/{queue}/partitions/{partition}/messages`    | Poll a partition         |
+| `DELETE /v4/databases/{database}/queues/{queue}/partitions/{partition}/messages` | Commit a partition       |
 
-queue/v1 API. See [Queue](/design/queue/) for conceptual background.
+## Create
 
-## 1. Create Queue
-
-Create a queue, provisioning the backing immutable edge table with the fixed queue schema (`seq`, `value`, and a server-assigned ULID message id).
-
-### Endpoint
-
-```
-POST /queue/v1/namespaces/{namespace}/queues
-```
-
-### Parameters
-
-| Location | Parameter     | Required               | Description                                           |
-| -------- | ------------- | ---------------------- | ----------------------------------------------------- |
-| Header   | Authorization | Optional               | Authentication key (reserved for future use)          |
-| Path     | namespace     | Required               | Target namespace                                      |
-| Body     | queue         | Required               | Queue name                                            |
-| Body     | storage       | Required               | Storage URI (e.g., `datastore://<namespace>/<table>`) |
-| Body     | partitions    | Optional (default: 30) | Partition count, fixed at creation (minimum 1)        |
-
-### Response Type
-
-[QueueDescriptorResponse](#queuedescriptorresponse) - Queue metadata
-
-### Request Example
-
-| Parameter     | Value          |
-| ------------- | -------------- |
-| Authorization | YOUR_API_KEY   |
-| namespace     | your_namespace |
+The shop reminds people of what they like. `partitions` is 30 if you leave it out. It cannot change later, and neither can `storage`.
 
 ```bash
-# POST /queue/v1/namespaces/your_namespace/queues
-curl -X POST \
-    "http://ab.example.com/queue/v1/namespaces/your_namespace/queues" \
-    -H "Authorization: YOUR_API_KEY" \
-    -H "Content-Type: application/json" \
-    -d '{
-      "queue": "your_queue",
-      "storage": "datastore://your_namespace/your_queue",
-      "partitions": 30
-    }'
+curl -H 'X-Actor-ID: admin' --json '{"queue": "reminders", "partitions": 2}' \
+  http://localhost:8080/v4/databases/shop/queues
 ```
 
-### Response Example
+```http
+HTTP/1.1 201 Created
 
-```json
 {
-  "namespace": "your_namespace",
-  "queue": "your_queue",
-  "partitions": 30,
-  "storage": "datastore://your_namespace/your_queue"
+  "database": "shop",
+  "queue": "reminders",
+  "partitions": 2,
+  "storage": null,
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 1766400000000,
+    "createdBy": "admin",
+    "updatedAt": 1766400000000,
+    "updatedBy": "admin"
+  }
 }
 ```
 
-## 2. Get Queue
+Queues are changed and deleted like [collections](/api-references/metadata/#change). An inactive queue refuses to send, poll and commit.
 
-Get a queue's metadata.
+## Send
 
-### Endpoint
-
-```
-GET /queue/v1/namespaces/{namespace}/queues/{queue}
-```
-
-### Parameters
-
-| Location | Parameter     | Required | Description                                  |
-| -------- | ------------- | -------- | -------------------------------------------- |
-| Header   | Authorization | Optional | Authentication key (reserved for future use) |
-| Path     | namespace     | Required | Target namespace                             |
-| Path     | queue         | Required | Target queue name                            |
-
-### Response Type
-
-[QueueDescriptorResponse](#queuedescriptorresponse) - Queue metadata
-
-### Request Example
+| Field   | Meaning                                                          |
+| ------- | ---------------------------------------------------------------- |
+| `key`   | Messages with the same key go to the same partition              |
+| `seq`   | A `long` that orders the partition, such as a time or a due time |
+| `value` | Any JSON value                                                   |
 
 ```bash
-# GET /queue/v1/namespaces/your_namespace/queues/your_queue
-curl "http://ab.example.com/queue/v1/namespaces/your_namespace/queues/your_queue" \
-    -H "Authorization: YOUR_API_KEY"
+curl --json '{
+  "messages": [
+    {"key": "alice", "seq": 100, "value": {"text": "The phone is on sale"}},
+    {"key": "alice", "seq": 200, "value": {"text": "The book is back"}},
+    {"key": "alice", "seq": 300, "value": {"text": "The cup is new"}}
+  ]
+}' http://localhost:8080/v4/databases/shop/queues/reminders/messages
 ```
 
-### Response Example
+```http
+HTTP/1.1 200 OK
 
-```json
 {
-  "namespace": "your_namespace",
-  "queue": "your_queue",
-  "partitions": 30,
-  "storage": "datastore://your_namespace/your_queue"
-}
-```
-
-## 3. Enable / Disable Queue
-
-Activate or deactivate a queue. A queue must be disabled before it can be deleted.
-
-### Endpoint
-
-```
-PUT /queue/v1/namespaces/{namespace}/queues/{queue}/enable
-PUT /queue/v1/namespaces/{namespace}/queues/{queue}/disable
-```
-
-### Parameters
-
-| Location | Parameter     | Required | Description                                  |
-| -------- | ------------- | -------- | -------------------------------------------- |
-| Header   | Authorization | Optional | Authentication key (reserved for future use) |
-| Path     | namespace     | Required | Target namespace                             |
-| Path     | queue         | Required | Target queue name                            |
-
-### Response Type
-
-[QueueDescriptorResponse](#queuedescriptorresponse) - Queue metadata
-
-### Request Example
-
-```bash
-# PUT /queue/v1/namespaces/your_namespace/queues/your_queue/disable
-curl -X PUT \
-    "http://ab.example.com/queue/v1/namespaces/your_namespace/queues/your_queue/disable" \
-    -H "Authorization: YOUR_API_KEY"
-```
-
-## 4. Delete Queue
-
-Delete a queue. The queue must be disabled first; deleting an active queue returns `409 Conflict`.
-
-### Endpoint
-
-```
-DELETE /queue/v1/namespaces/{namespace}/queues/{queue}
-```
-
-### Parameters
-
-| Location | Parameter     | Required | Description                                  |
-| -------- | ------------- | -------- | -------------------------------------------- |
-| Header   | Authorization | Optional | Authentication key (reserved for future use) |
-| Path     | namespace     | Required | Target namespace                             |
-| Path     | queue         | Required | Target queue name                            |
-
-### Request Example
-
-```bash
-# DELETE /queue/v1/namespaces/your_namespace/queues/your_queue
-curl -X DELETE \
-    "http://ab.example.com/queue/v1/namespaces/your_namespace/queues/your_queue" \
-    -H "Authorization: YOUR_API_KEY"
-```
-
-### Response Example
-
-`204 No Content` on success; `409 Conflict` if the queue is still enabled.
-
-## 5. Get Partitions
-
-Get a queue's partition count, for consumers that fan a poll loop across `0 .. partitions-1`.
-
-### Endpoint
-
-```
-GET /queue/v1/namespaces/{namespace}/queues/{queue}/partitions
-```
-
-### Parameters
-
-| Location | Parameter     | Required | Description                                  |
-| -------- | ------------- | -------- | -------------------------------------------- |
-| Header   | Authorization | Optional | Authentication key (reserved for future use) |
-| Path     | namespace     | Required | Target namespace                             |
-| Path     | queue         | Required | Target queue name                            |
-
-### Response Type
-
-[QueuePartitionsResponse](#queuepartitionsresponse) - The partition count
-
-### Request Example
-
-```bash
-# GET /queue/v1/namespaces/your_namespace/queues/your_queue/partitions
-curl "http://ab.example.com/queue/v1/namespaces/your_namespace/queues/your_queue/partitions" \
-    -H "Authorization: YOUR_API_KEY"
-```
-
-### Response Example
-
-```json
-{
-  "namespace": "your_namespace",
-  "queue": "your_queue",
-  "partitions": 30
-}
-```
-
-## 6. Enqueue
-
-Append messages to the queue. Each message is routed to a partition by its `key`; the server assigns a ULID id, and `seq` orders it within the partition.
-
-### Endpoint
-
-```
-POST /queue/v1/namespaces/{namespace}/queues/{queue}/messages
-```
-
-### Parameters
-
-| Location | Parameter     | Required | Description                                           |
-| -------- | ------------- | -------- | ----------------------------------------------------- |
-| Header   | Authorization | Optional | Authentication key (reserved for future use)          |
-| Path     | namespace     | Required | Target namespace                                      |
-| Path     | queue         | Required | Target queue name                                     |
-| Body     | messages      | Required | List of messages, each with `key`, `seq`, and `value` |
-
-### Request Body
-
-[EnqueueRequest](#enqueuerequest) - Payload containing messages
-
-### Response Type
-
-[EnqueueResponse](#enqueueresponse) - Per-message results
-
-### Request Example
-
-```bash
-# POST /queue/v1/namespaces/your_namespace/queues/your_queue/messages
-curl -X POST \
-    "http://ab.example.com/queue/v1/namespaces/your_namespace/queues/your_queue/messages" \
-    -H "Authorization: YOUR_API_KEY" \
-    -H "Content-Type: application/json" \
-    -d '{
-      "messages": [
-        {"key": "user1", "seq": 1000, "value": {"body": "hello"}},
-        {"key": "user1", "seq": 1001, "value": {"body": "world"}}
-      ]
-    }'
-```
-
-### Response Example
-
-```json
-{
-  "accepted": 2,
   "results": [
-    { "partition": 7, "id": "01JT7Q0Z8B3N5Y6W9XKQRVMH2D", "status": "CREATED" },
-    { "partition": 7, "id": "01JT7Q0Z8CM4A1E8ZPXW3G5T7F", "status": "CREATED" }
+    {"status": "created", "partition": 1, "id": "01KD2VJ8Q0ZR4T6Y8N3M5P7X9F"},
+    {"status": "created", "partition": 1, "id": "01KD2VJ8Q0ZR4T6Y8N3M5P7X9G"},
+    {"status": "created", "partition": 1, "id": "01KD2VJ8Q0ZR4T6Y8N3M5P7X9H"}
   ]
 }
 ```
 
-## 7. Poll
+The server gives each message an `id`. Sending again makes a new message. As with [edges](/api-references/mutation/#results), check each `status`: it is `created` or `error`.
 
-Read one partition forward in `seq` order. The response's `offset` is the cursor for the next poll, and the value to [commit](#8-commit) once the batch is processed.
+## Poll
 
-### Endpoint
-
-```
-GET /queue/v1/namespaces/{namespace}/queues/{queue}/partitions/{partition}/poll
-```
-
-### Parameters
-
-| Location | Parameter     | Required                | Description                                   |
-| -------- | ------------- | ----------------------- | --------------------------------------------- |
-| Header   | Authorization | Optional                | Authentication key (reserved for future use)  |
-| Path     | namespace     | Required                | Target namespace                              |
-| Path     | queue         | Required                | Target queue name                             |
-| Path     | partition     | Required                | Partition to read (`0 .. partitions-1`)       |
-| Query    | limit         | Optional (default: 100) | Max messages per page (maximum 1000)          |
-| Query    | offset        | Optional                | Read messages with `seq > offset` (exclusive) |
-| Query    | until         | Optional                | Read messages with `seq <= until` (inclusive) |
-
-### Response Type
-
-[PollResponse](#pollresponse) - One partition's page
-
-### Request Example
+Read a partition in the order of `seq`. Polling does not remove anything.
 
 ```bash
-# GET /queue/v1/namespaces/your_namespace/queues/your_queue/partitions/7/poll
-curl "http://ab.example.com/queue/v1/namespaces/your_namespace/queues/your_queue/partitions/7/poll?limit=100&offset=1000" \
-    -H "Authorization: YOUR_API_KEY"
+curl 'http://localhost:8080/v4/databases/shop/queues/reminders/partitions/1/messages?limit=2'
 ```
 
-### Response Example
+```http
+HTTP/1.1 200 OK
 
-```json
 {
   "messages": [
-    {
-      "partition": 7,
-      "id": "01JT7Q0Z8CM4A1E8ZPXW3G5T7F",
-      "seq": 1001,
-      "value": { "body": "world" }
-    }
+    {"id": "01KD2VJ8Q0ZR4T6Y8N3M5P7X9F", "seq": 100, "value": {"text": "The phone is on sale"}},
+    {"id": "01KD2VJ8Q0ZR4T6Y8N3M5P7X9G", "seq": 200, "value": {"text": "The book is back"}}
   ],
-  "offset": 1001,
-  "hasNext": false
+  "next": 200
 }
 ```
 
-## 8. Commit
+| Parameter | Meaning                                                      |
+| --------- | ------------------------------------------------------------ |
+| `after`   | Read messages with a greater `seq`                           |
+| `until`   | Read messages up to this `seq`, for example only what is due |
+| `limit`   | 1 to 1000 (default 25)                                       |
 
-Commit a partition up to an offset: every message with `seq <= offset` is deleted. Assumes one logical consumer per partition; see [Queue](/design/queue/#consumer-lifecycle).
-
-### Endpoint
-
-```
-DELETE /queue/v1/namespaces/{namespace}/queues/{queue}/partitions/{partition}/messages
-```
-
-### Parameters
-
-| Location | Parameter     | Required | Description                                  |
-| -------- | ------------- | -------- | -------------------------------------------- |
-| Header   | Authorization | Optional | Authentication key (reserved for future use) |
-| Path     | namespace     | Required | Target namespace                             |
-| Path     | queue         | Required | Target queue name                            |
-| Path     | partition     | Required | Partition to commit (`0 .. partitions-1`)    |
-| Query    | offset        | Required | Delete every message with `seq <= offset`    |
-
-### Response Type
-
-[QueueCommitResponse](#queuecommitresponse) - How many messages were deleted
-
-### Request Example
+`next` is the last `seq` of the batch. Send it as `after` to read on. If nothing was read, it is the `after` you sent, or `null`.
 
 ```bash
-# DELETE /queue/v1/namespaces/your_namespace/queues/your_queue/partitions/7/messages
-curl -X DELETE \
-    "http://ab.example.com/queue/v1/namespaces/your_namespace/queues/your_queue/partitions/7/messages?offset=1001" \
-    -H "Authorization: YOUR_API_KEY"
+curl 'http://localhost:8080/v4/databases/shop/queues/reminders/partitions/1/messages?after=200&until=250'
 ```
 
-### Response Example
+```http
+HTTP/1.1 200 OK
 
-```json
 {
-  "namespace": "your_namespace",
-  "queue": "your_queue",
-  "partition": 7,
-  "committed": 2
+  "messages": [],
+  "next": 200
 }
 ```
 
-## Data Model
+If a batch ends between messages with the same `seq`, the rest are skipped by `after` and deleted by the commit. Keep `seq` close to unique within a partition.
 
-### QueueCreateRequest
+## Commit
 
-```kotlin
-data class QueueCreateRequest(
-    val queue: String,        // Queue name
-    val storage: String,      // Storage URI
-    val partitions: Int = 30, // Partition count, fixed at creation (minimum 1)
-)
+After the work is done, delete every message up to and including `until`. Use `next` from the poll.
+
+```bash
+curl -X DELETE 'http://localhost:8080/v4/databases/shop/queues/reminders/partitions/1/messages?until=200'
 ```
 
-### QueueDescriptorResponse
+```http
+HTTP/1.1 200 OK
 
-```kotlin
-data class QueueDescriptorResponse(
-    val namespace: String,
-    val queue: String,
-    val partitions: Int,
-    val storage: String,
-)
+{
+  "deleted": 2
+}
 ```
 
-### QueuePartitionsResponse
+What is left is not done yet.
 
-```kotlin
-data class QueuePartitionsResponse(
-    val namespace: String,
-    val queue: String,
-    val partitions: Int,
-)
+```bash
+curl http://localhost:8080/v4/databases/shop/queues/reminders/partitions/1/messages
 ```
 
-### EnqueueRequest
+```http
+HTTP/1.1 200 OK
 
-```kotlin
-data class EnqueueRequest(
-    val messages: List<EnqueueMessage>,
-)
-
-data class EnqueueMessage(
-    val key: String,       // Routes to a partition
-    val seq: Long,         // Orders within the partition; may encode a due time
-    val value: Any? = null // Opaque payload (JSON)
-)
-```
-
-### EnqueueResponse
-
-```kotlin
-data class EnqueueResponse(
-    val accepted: Int,                 // Count of messages with status CREATED
-    val results: List<EnqueueResult>,
-)
-
-data class EnqueueResult(
-    val partition: Int,   // Partition the message was routed to
-    val id: String,       // Server-assigned ULID
-    val status: String,   // CREATED on success
-)
-```
-
-### PollResponse
-
-```kotlin
-data class PollResponse(
-    val messages: List<PolledMessage>, // In seq order
-    val offset: Long?,                 // Cursor for the next poll (highest seq seen)
-    val hasNext: Boolean,              // Whether more messages remain in the range
-)
-
-data class PolledMessage(
-    val partition: Int,
-    val id: String,       // ULID message id
-    val seq: Long,
-    val value: Any?,
-)
-```
-
-### QueueCommitResponse
-
-```kotlin
-data class QueueCommitResponse(
-    val namespace: String,
-    val queue: String,
-    val partition: Int,
-    val committed: Int,   // Messages deleted by this commit
-)
+{
+  "messages": [{"id": "01KD2VJ8Q0ZR4T6Y8N3M5P7X9H", "seq": 300, "value": {"text": "The cup is new"}}],
+  "next": 300
+}
 ```

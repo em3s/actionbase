@@ -1,993 +1,473 @@
 ---
-title: Metadata API Reference
-description: Metadata management API reference
+title: Metadata API
+description: Define databases, collections and aliases
 sidebar:
   order: 1
-tableOfContents:
-  maxHeadingLevel: 2
 ---
 
-import { Aside } from '@astrojs/starlight/components';
+A **database** groups **collections**. A collection holds edges or vertices of one shape. An **alias** is a second name for a collection. For the ideas behind them, see [Schema](/design/schema/).
 
-<Aside type="caution">
-  Authentication is not enforced. See [API References](/api-references/#authentication).
-</Aside>
+| Endpoint                                                   | What it does        |
+| ---------------------------------------------------------- | ------------------- |
+| `POST /v4/databases`                                       | Create a database   |
+| `GET /v4/databases`                                        | List databases      |
+| `GET /v4/databases/{database}`                             | Get a database      |
+| `PUT /v4/databases/{database}`                             | Change a database   |
+| `DELETE /v4/databases/{database}`                          | Delete a database   |
+| `POST /v4/databases/{database}/collections`                | Create a collection |
+| `GET /v4/databases/{database}/collections`                 | List collections    |
+| `GET /v4/databases/{database}/collections/{collection}`    | Get a collection    |
+| `PUT /v4/databases/{database}/collections/{collection}`    | Change a collection |
+| `DELETE /v4/databases/{database}/collections/{collection}` | Delete a collection |
+| `POST /v4/databases/{database}/aliases`                    | Create an alias     |
+| `GET /v4/databases/{database}/aliases`                     | List aliases        |
+| `GET /v4/databases/{database}/aliases/{alias}`             | Get an alias        |
+| `PUT /v4/databases/{database}/aliases/{alias}`             | Change an alias     |
+| `DELETE /v4/databases/{database}/aliases/{alias}`          | Delete an alias     |
 
-Metadata management API for databases, tables, and aliases.
+Names use `a-z`, `0-9` and `_`, start with a letter, and have at most 64 characters. Collections, aliases and [queues](/api-references/queue/) of a database share one set of names.
 
-## 1. List Databases
-
-Retrieve all databases.
-
-### Endpoint
-
-```
-GET /graph/v3/databases
-```
-
-### Parameters
-
-| Location | Parameter     | Required | Description                                  |
-| -------- | ------------- | -------- | -------------------------------------------- |
-| Header   | Authorization | Optional | Authentication key (reserved for future use) |
-
-### Response Type
-
-`List<`[DatabaseDescriptor](#databasedescriptor)`>` - List of databases
-
-### Request Example
+## Databases
 
 ```bash
-curl -X GET \
-    "http://ab.example.com/graph/v3/databases" \
-    -H "Authorization: YOUR_API_KEY"
+curl -H 'X-Actor-ID: admin' --json '{"database": "shop"}' \
+  http://localhost:8080/v4/databases
 ```
 
-### Response Example
+```http
+HTTP/1.1 201 Created
 
-```json
-[
-  {
-    "tenant": "default",
-    "database": "mydb",
-    "active": true,
-    "comment": "My database",
+{
+  "database": "shop",
+  "description": "",
+  "active": true,
+  "audit": {
     "revision": 1,
-    "createdAt": 1700000000000,
+    "createdAt": 1766400000000,
     "createdBy": "admin",
-    "updatedAt": 1700000000000,
+    "updatedAt": 1766400000000,
     "updatedBy": "admin"
   }
-]
-```
-
-## 2. Get Database
-
-Retrieve a single database by name.
-
-### Endpoint
-
-```
-GET /graph/v3/databases/{database}
-```
-
-### Parameters
-
-| Location | Parameter     | Required | Description                                  |
-| -------- | ------------- | -------- | -------------------------------------------- |
-| Header   | Authorization | Optional | Authentication key (reserved for future use) |
-| Path     | database      | Required | Database name                                |
-
-### Response Type
-
-[DatabaseDescriptor](#databasedescriptor) - Database information
-
-Returns 404 if not found.
-
-### Request Example
-
-```bash
-curl -X GET \
-    "http://ab.example.com/graph/v3/databases/mydb" \
-    -H "Authorization: YOUR_API_KEY"
-```
-
-### Response Example
-
-```json
-{
-  "tenant": "default",
-  "database": "mydb",
-  "active": true,
-  "comment": "My database",
-  "revision": 1,
-  "createdAt": 1700000000000,
-  "createdBy": "admin",
-  "updatedAt": 1700000000000,
-  "updatedBy": "admin"
 }
 ```
 
-## 3. Create Database
-
-Create a new database.
-
-### Endpoint
-
-```
-POST /graph/v3/databases
-```
-
-### Parameters
-
-| Location | Parameter     | Required | Description                                  |
-| -------- | ------------- | -------- | -------------------------------------------- |
-| Header   | Authorization | Optional | Authentication key (reserved for future use) |
-| Body     | database      | Required | Database name                                |
-| Body     | comment       | Required | Database description                         |
-
-### Request Body
-
-[DatabaseCreateRequest](#databasecreaterequest) - Database creation payload
-
-### Response Type
-
-[DatabaseDescriptor](#databasedescriptor) - Created database information
-
-### Request Example
+The server fills in `audit`. `revision` goes up by one with each change, and times are in milliseconds.
 
 ```bash
-curl -X POST \
-    "http://ab.example.com/graph/v3/databases" \
-    -H "Authorization: YOUR_API_KEY" \
-    -H "Content-Type: application/json" \
-    -d '{
-      "database": "mydb",
-      "comment": "My database"
-    }'
+curl http://localhost:8080/v4/databases
 ```
 
-### Response Example
+```http
+HTTP/1.1 200 OK
 
-```json
 {
-  "tenant": "default",
-  "database": "mydb",
-  "active": true,
-  "comment": "My database",
-  "revision": 1,
-  "createdAt": 1700000000000,
-  "createdBy": "admin",
-  "updatedAt": 1700000000000,
-  "updatedBy": "admin"
-}
-```
-
-## 4. Update Database
-
-Update an existing database.
-
-### Endpoint
-
-```
-PUT /graph/v3/databases/{database}
-```
-
-### Parameters
-
-| Location | Parameter     | Required | Description                                  |
-| -------- | ------------- | -------- | -------------------------------------------- |
-| Header   | Authorization | Optional | Authentication key (reserved for future use) |
-| Path     | database      | Required | Database name                                |
-| Body     | active        | Optional | Whether the database is active               |
-| Body     | comment       | Optional | Database description                         |
-
-### Request Body
-
-[DatabaseUpdateRequest](#databaseupdaterequest) - Database update payload
-
-### Response Type
-
-[DatabaseDescriptor](#databasedescriptor) - Updated database information
-
-### Request Example
-
-```bash
-curl -X PUT \
-    "http://ab.example.com/graph/v3/databases/mydb" \
-    -H "Authorization: YOUR_API_KEY" \
-    -H "Content-Type: application/json" \
-    -d '{
+  "databases": [
+    {
+      "database": "demo",
+      "description": "",
       "active": true,
-      "comment": "Updated description"
-    }'
+      "audit": {
+        "revision": 1,
+        "createdAt": 1766400000000,
+        "createdBy": "anonymous",
+        "updatedAt": 1766400000000,
+        "updatedBy": "anonymous"
+      }
+    },
+    {
+      "database": "shop",
+      "description": "",
+      "active": true,
+      "audit": {
+        "revision": 1,
+        "createdAt": 1766400000000,
+        "createdBy": "admin",
+        "updatedAt": 1766400000000,
+        "updatedBy": "admin"
+      }
+    }
+  ]
+}
 ```
 
-## 5. Delete Database
+## Collections
 
-Delete an existing database.
+### Edge
 
-### Endpoint
-
-```
-DELETE /graph/v3/databases/{database}
-```
-
-### Parameters
-
-| Location | Parameter     | Required | Description                                  |
-| -------- | ------------- | -------- | -------------------------------------------- |
-| Header   | Authorization | Optional | Authentication key (reserved for future use) |
-| Path     | database      | Required | Database name                                |
-
-### Response Type
-
-204 No Content (no response body)
-
-### Request Example
+One edge per source and target. Use it for likes, follows and wishes.
 
 ```bash
-curl -X DELETE \
-    "http://ab.example.com/graph/v3/databases/mydb" \
-    -H "Authorization: YOUR_API_KEY"
-```
-
-## 6. List Tables
-
-Retrieve all tables in a database.
-
-### Endpoint
-
-```
-GET /graph/v3/databases/{database}/tables
-```
-
-### Parameters
-
-| Location | Parameter     | Required | Description                                  |
-| -------- | ------------- | -------- | -------------------------------------------- |
-| Header   | Authorization | Optional | Authentication key (reserved for future use) |
-| Path     | database      | Required | Database name                                |
-
-### Response Type
-
-`List<`[TableDescriptor](#tabledescriptor)`>` - List of tables
-
-### Request Example
-
-```bash
-curl -X GET \
-    "http://ab.example.com/graph/v3/databases/mydb/tables" \
-    -H "Authorization: YOUR_API_KEY"
-```
-
-## 7. Get Table
-
-Retrieve a single table by name.
-
-### Endpoint
-
-```
-GET /graph/v3/databases/{database}/tables/{table}
-```
-
-### Parameters
-
-| Location | Parameter     | Required | Description                                  |
-| -------- | ------------- | -------- | -------------------------------------------- |
-| Header   | Authorization | Optional | Authentication key (reserved for future use) |
-| Path     | database      | Required | Database name                                |
-| Path     | table         | Required | Table name                                   |
-
-### Response Type
-
-[TableDescriptor](#tabledescriptor) - Table information
-
-Returns 404 if not found.
-
-### Request Example
-
-```bash
-curl -X GET \
-    "http://ab.example.com/graph/v3/databases/mydb/tables/follows" \
-    -H "Authorization: YOUR_API_KEY"
-```
-
-### Response Example
-
-```json
-{
-  "type": "edge",
-  "tenant": "default",
-  "database": "mydb",
-  "table": "follows",
+curl -H 'X-Actor-ID: admin' --json '{
+  "collection": "likes",
   "schema": {
     "type": "edge",
-    "source": { "type": "string", "comment": "user id" },
-    "target": { "type": "string", "comment": "user id" },
-    "properties": [],
-    "direction": "OUT",
-    "indexes": [],
-    "groups": []
-  },
-  "storage": "datastore://hbase/follows_table",
-  "mode": "SYNC",
-  "active": true,
-  "comment": "User follows relationship",
-  "revision": 1,
-  "createdAt": 1700000000000,
-  "createdBy": "admin",
-  "updatedAt": 1700000000000,
-  "updatedBy": "admin"
-}
+    "source": {"type": "string"},
+    "target": {"type": "string"},
+    "properties": [
+      {"name": "created_at", "type": "long", "nullable": false},
+      {"name": "price", "type": "long"}
+    ],
+    "indexes": [
+      {"name": "recent", "fields": [{"name": "created_at", "order": "desc"}]}
+    ]
+  }
+}' http://localhost:8080/v4/databases/shop/collections
 ```
 
-## 8. Create Table
+```http
+HTTP/1.1 201 Created
 
-Create a new table.
-
-### Endpoint
-
-```
-POST /graph/v3/databases/{database}/tables
-```
-
-### Parameters
-
-| Location | Parameter     | Required | Description                                     |
-| -------- | ------------- | -------- | ----------------------------------------------- |
-| Header   | Authorization | Optional | Authentication key (reserved for future use)    |
-| Path     | database      | Required | Database name                                   |
-| Body     | table         | Required | Table name                                      |
-| Body     | schema        | Required | Edge schema definition                          |
-| Body     | storage       | Required | Storage URI (`datastore://<namespace>/<table>`) |
-| Body     | mode          | Optional | Mutation mode (default: SYNC)                   |
-| Body     | comment       | Required | Table description                               |
-
-### Request Body
-
-[TableCreateRequest](#tablecreaterequest) - Table creation payload
-
-### Response Type
-
-[TableDescriptor](#tabledescriptor) - Created table information
-
-### Request Example
-
-```bash
-curl -X POST \
-    "http://ab.example.com/graph/v3/databases/mydb/tables" \
-    -H "Authorization: YOUR_API_KEY" \
-    -H "Content-Type: application/json" \
-    -d '{
-      "table": "follows",
-      "schema": {
-        "type": "EDGE",
-        "source": { "type": "string", "comment": "user id" },
-        "target": { "type": "string", "comment": "user id" },
-        "properties": [],
-        "direction": "OUT",
-        "indexes": [],
-        "groups": []
-      },
-      "storage": "datastore://hbase/follows_table",
-      "mode": "SYNC",
-      "comment": "User follows relationship"
-    }'
-```
-
-## 9. Update Table
-
-Update an existing table.
-
-### Endpoint
-
-```
-PUT /graph/v3/databases/{database}/tables/{table}
-```
-
-### Parameters
-
-| Location | Parameter     | Required | Description                                  |
-| -------- | ------------- | -------- | -------------------------------------------- |
-| Header   | Authorization | Optional | Authentication key (reserved for future use) |
-| Path     | database      | Required | Database name                                |
-| Path     | table         | Required | Table name                                   |
-| Body     | active        | Optional | Whether the table is active                  |
-| Body     | schema        | Optional | Edge schema definition                       |
-| Body     | mode          | Optional | Mutation mode                                |
-| Body     | comment       | Optional | Table description                            |
-
-### Request Body
-
-[TableUpdateRequest](#tableupdaterequest) - Table update payload
-
-### Response Type
-
-[TableDescriptor](#tabledescriptor) - Updated table information
-
-### Request Example
-
-```bash
-curl -X PUT \
-    "http://ab.example.com/graph/v3/databases/mydb/tables/follows" \
-    -H "Authorization: YOUR_API_KEY" \
-    -H "Content-Type: application/json" \
-    -d '{
-      "active": true,
-      "comment": "Updated description"
-    }'
-```
-
-## 10. Delete Table
-
-Delete an existing table.
-
-### Endpoint
-
-```
-DELETE /graph/v3/databases/{database}/tables/{table}
-```
-
-### Parameters
-
-| Location | Parameter     | Required | Description                                  |
-| -------- | ------------- | -------- | -------------------------------------------- |
-| Header   | Authorization | Optional | Authentication key (reserved for future use) |
-| Path     | database      | Required | Database name                                |
-| Path     | table         | Required | Table name                                   |
-
-### Response Type
-
-204 No Content (no response body)
-
-### Request Example
-
-```bash
-curl -X DELETE \
-    "http://ab.example.com/graph/v3/databases/mydb/tables/follows" \
-    -H "Authorization: YOUR_API_KEY"
-```
-
-## 11. List Aliases
-
-Retrieve all aliases in a database.
-
-### Endpoint
-
-```
-GET /graph/v3/databases/{database}/aliases
-```
-
-### Parameters
-
-| Location | Parameter     | Required | Description                                  |
-| -------- | ------------- | -------- | -------------------------------------------- |
-| Header   | Authorization | Optional | Authentication key (reserved for future use) |
-| Path     | database      | Required | Database name                                |
-
-### Response Type
-
-`List<`[AliasDescriptor](#aliasdescriptor)`>` - List of aliases
-
-### Request Example
-
-```bash
-curl -X GET \
-    "http://ab.example.com/graph/v3/databases/mydb/aliases" \
-    -H "Authorization: YOUR_API_KEY"
-```
-
-## 12. Get Alias
-
-Retrieve a single alias by name.
-
-### Endpoint
-
-```
-GET /graph/v3/databases/{database}/aliases/{alias}
-```
-
-### Parameters
-
-| Location | Parameter     | Required | Description                                  |
-| -------- | ------------- | -------- | -------------------------------------------- |
-| Header   | Authorization | Optional | Authentication key (reserved for future use) |
-| Path     | database      | Required | Database name                                |
-| Path     | alias         | Required | Alias name                                   |
-
-### Response Type
-
-[AliasDescriptor](#aliasdescriptor) - Alias information
-
-Returns 404 if not found.
-
-### Request Example
-
-```bash
-curl -X GET \
-    "http://ab.example.com/graph/v3/databases/mydb/aliases/friends" \
-    -H "Authorization: YOUR_API_KEY"
-```
-
-### Response Example
-
-```json
 {
-  "tenant": "default",
-  "database": "mydb",
-  "alias": "friends",
-  "table": "follows",
+  "database": "shop",
+  "collection": "likes",
+  "schema": {
+    "type": "edge",
+    "source": {"type": "string", "description": ""},
+    "target": {"type": "string", "description": ""},
+    "properties": [
+      {"name": "created_at", "type": "long", "nullable": false, "description": ""},
+      {"name": "price", "type": "long", "nullable": true, "description": ""}
+    ],
+    "direction": "both",
+    "indexes": [
+      {"name": "recent", "fields": [{"name": "created_at", "order": "desc"}], "description": ""}
+    ]
+  },
+  "storage": null,
+  "mode": "sync",
+  "description": "",
   "active": true,
-  "comment": "Alias for follows",
-  "revision": 1,
-  "createdAt": 1700000000000,
-  "createdBy": "admin",
-  "updatedAt": 1700000000000,
-  "updatedBy": "admin"
+  "audit": {
+    "revision": 1,
+    "createdAt": 1766400000000,
+    "createdBy": "admin",
+    "updatedAt": 1766400000000,
+    "updatedBy": "admin"
+  }
 }
 ```
 
-## 13. Create Alias
+The response shows the defaults of what you left out.
 
-Create a new alias.
+| Field                                         | Meaning                                                                                                              |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `schema.type`                                 | `edge`, `multiEdge`, `immutableEdge` or `vertex`                                                                     |
+| `schema.source`, `schema.target`, `schema.id` | A `string` or a `long`                                                                                               |
+| `schema.properties`                           | Each has a `name`, a `type` and `nullable` (default `true`)                                                          |
+| `schema.direction`                            | Which side you can start a count or a scan from: `out` (source), `in` (target) or `both`                             |
+| `schema.indexes`                              | Orders you can scan in. A field is a property, `version`, `source` or `target`. `order` is `asc` (default) or `desc` |
+| `mode`                                        | The default write mode, `sync` or `async`. See [Mode](/api-references/mutation/#mode-and-lock)                       |
+| `storage`                                     | The storage table, like `shop.likes`. If `null`, the server's default table                                          |
+| `active`                                      | An inactive collection refuses reads and writes with `409`                                                           |
 
-### Endpoint
+Property types are `boolean`, `byte`, `short`, `int`, `long`, `float`, `double`, `string` and `object`. An `object` holds any JSON value.
 
-```
-POST /graph/v3/databases/{database}/aliases
-```
+### Multi edge
 
-### Parameters
-
-| Location | Parameter     | Required | Description                                  |
-| -------- | ------------- | -------- | -------------------------------------------- |
-| Header   | Authorization | Optional | Authentication key (reserved for future use) |
-| Path     | database      | Required | Database name                                |
-| Body     | alias         | Required | Alias name                                   |
-| Body     | table         | Required | Target table name (same database only)       |
-| Body     | comment       | Required | Alias description                            |
-
-### Request Body
-
-[AliasCreateRequest](#aliascreaterequest) - Alias creation payload
-
-### Response Type
-
-[AliasDescriptor](#aliasdescriptor) - Created alias information
-
-### Request Example
+Many edges per source and target, each with its own `id`. Use it for orders and gifts. An index on `source` or `target` sorts by the edge `id`.
 
 ```bash
-curl -X POST \
-    "http://ab.example.com/graph/v3/databases/mydb/aliases" \
-    -H "Authorization: YOUR_API_KEY" \
-    -H "Content-Type: application/json" \
-    -d '{
-      "alias": "friends",
-      "table": "follows",
-      "comment": "Alias for follows"
-    }'
+curl -H 'X-Actor-ID: admin' --json '{
+  "collection": "orders",
+  "schema": {
+    "type": "multiEdge",
+    "id": {"type": "long"},
+    "source": {"type": "string"},
+    "target": {"type": "string"},
+    "properties": [{"name": "created_at", "type": "long"}],
+    "indexes": [
+      {"name": "recent", "fields": [{"name": "created_at", "order": "desc"}]}
+    ]
+  }
+}' http://localhost:8080/v4/databases/shop/collections
 ```
 
-## 14. Update Alias
+```http
+HTTP/1.1 201 Created
 
-Update an existing alias.
-
-### Endpoint
-
+{
+  "database": "shop",
+  "collection": "orders",
+  "schema": {
+    "type": "multiEdge",
+    "id": {"type": "long", "description": ""},
+    "source": {"type": "string", "description": ""},
+    "target": {"type": "string", "description": ""},
+    "properties": [{"name": "created_at", "type": "long", "nullable": true, "description": ""}],
+    "direction": "both",
+    "indexes": [
+      {"name": "recent", "fields": [{"name": "created_at", "order": "desc"}], "description": ""}
+    ]
+  },
+  "storage": null,
+  "mode": "sync",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 1766400000000,
+    "createdBy": "admin",
+    "updatedAt": 1766400000000,
+    "updatedBy": "admin"
+  }
+}
 ```
-PUT /graph/v3/databases/{database}/aliases/{alias}
-```
 
-### Parameters
+### Immutable edge
 
-| Location | Parameter     | Required | Description                                  |
-| -------- | ------------- | -------- | -------------------------------------------- |
-| Header   | Authorization | Optional | Authentication key (reserved for future use) |
-| Path     | database      | Required | Database name                                |
-| Path     | alias         | Required | Alias name                                   |
-| Body     | active        | Optional | Whether the alias is active                  |
-| Body     | table         | Optional | Target table name                            |
-| Body     | comment       | Optional | Alias description                            |
-
-### Request Body
-
-[AliasUpdateRequest](#aliasupdaterequest) - Alias update payload
-
-### Response Type
-
-[AliasDescriptor](#aliasdescriptor) - Updated alias information
-
-### Request Example
+Facts that are only appended, such as a view history. It needs exactly one index and one direction, `out` (default) or `in`. It has no counts and no read by source and target.
 
 ```bash
-curl -X PUT \
-    "http://ab.example.com/graph/v3/databases/mydb/aliases/friends" \
-    -H "Authorization: YOUR_API_KEY" \
-    -H "Content-Type: application/json" \
-    -d '{
-      "active": false,
-      "comment": "Deactivated alias"
-    }'
+curl -H 'X-Actor-ID: admin' --json '{
+  "collection": "views",
+  "schema": {
+    "type": "immutableEdge",
+    "source": {"type": "string"},
+    "target": {"type": "string"},
+    "properties": [{"name": "created_at", "type": "long"}],
+    "indexes": [
+      {"name": "recent", "fields": [{"name": "created_at", "order": "desc"}]}
+    ]
+  }
+}' http://localhost:8080/v4/databases/shop/collections
 ```
 
-## 15. Delete Alias
+```http
+HTTP/1.1 201 Created
 
-Delete an existing alias.
-
-<Aside type="note">Alias must be deactivated (`active: false`) before deletion.</Aside>
-
-### Endpoint
-
+{
+  "database": "shop",
+  "collection": "views",
+  "schema": {
+    "type": "immutableEdge",
+    "source": {"type": "string", "description": ""},
+    "target": {"type": "string", "description": ""},
+    "properties": [{"name": "created_at", "type": "long", "nullable": true, "description": ""}],
+    "direction": "out",
+    "indexes": [
+      {"name": "recent", "fields": [{"name": "created_at", "order": "desc"}], "description": ""}
+    ]
+  },
+  "storage": null,
+  "mode": "sync",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 1766400000000,
+    "createdBy": "admin",
+    "updatedAt": 1766400000000,
+    "updatedBy": "admin"
+  }
+}
 ```
-DELETE /graph/v3/databases/{database}/aliases/{alias}
-```
 
-### Parameters
+### Vertex
 
-| Location | Parameter     | Required | Description                                  |
-| -------- | ------------- | -------- | -------------------------------------------- |
-| Header   | Authorization | Optional | Authentication key (reserved for future use) |
-| Path     | database      | Required | Database name                                |
-| Path     | alias         | Required | Alias name                                   |
-
-### Response Type
-
-204 No Content (no response body)
-
-### Request Example
+A thing on its own, found by `id`. It has no indexes, counts or direction.
 
 ```bash
-curl -X DELETE \
-    "http://ab.example.com/graph/v3/databases/mydb/aliases/friends" \
-    -H "Authorization: YOUR_API_KEY"
+curl -H 'X-Actor-ID: admin' --json '{
+  "collection": "members",
+  "schema": {
+    "type": "vertex",
+    "id": {"type": "string"},
+    "properties": [{"name": "name", "type": "string"}]
+  }
+}' http://localhost:8080/v4/databases/shop/collections
 ```
 
-## Data Model
+```http
+HTTP/1.1 201 Created
 
-### DatabaseDescriptor
-
-Database information payload.
-
-```kotlin
-data class DatabaseDescriptor(
-    val tenant: String,       // Tenant name
-    val database: String,     // Database name
-    val active: Boolean,      // Whether the database is active
-    val comment: String,      // Database description
-    val revision: Long,       // Revision number
-    val createdAt: Long,      // Creation timestamp
-    val createdBy: String,    // Creator
-    val updatedAt: Long,      // Last update timestamp
-    val updatedBy: String,    // Last updater
-)
+{
+  "database": "shop",
+  "collection": "members",
+  "schema": {
+    "type": "vertex",
+    "id": {"type": "string", "description": ""},
+    "properties": [{"name": "name", "type": "string", "nullable": true, "description": ""}]
+  },
+  "storage": null,
+  "mode": "sync",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 1766400000000,
+    "createdBy": "admin",
+    "updatedAt": 1766400000000,
+    "updatedBy": "admin"
+  }
+}
 ```
 
-### TableDescriptor
+### List and get
 
-Table information payload. Two types are supported: `edge` and `multiEdge`.
+A list has every definition in full, under `collections`. Get one by its name.
 
-#### TableDescriptor.Edge
-
-```kotlin
-data class TableDescriptor.Edge(
-    val type: String = "edge",     // Table type discriminator
-    val tenant: String,            // Tenant name
-    val database: String,          // Database name
-    val table: String,             // Table name
-    val schema: ModelSchema.Edge,  // Edge schema definition
-    val storage: String,           // Storage URI (`datastore://<namespace>/<table>`)
-    val mode: MutationMode,        // Mutation mode (SYNC, ASYNC, DROP)
-    val active: Boolean,           // Whether the table is active
-    val comment: String,           // Table description
-    val revision: Long,            // Revision number
-    val createdAt: Long,           // Creation timestamp
-    val createdBy: String,         // Creator
-    val updatedAt: Long,           // Last update timestamp
-    val updatedBy: String,         // Last updater
-)
+```bash
+curl http://localhost:8080/v4/databases/shop/collections/members
 ```
 
-#### TableDescriptor.MultiEdge
+```http
+HTTP/1.1 200 OK
 
-```kotlin
-data class TableDescriptor.MultiEdge(
-    val type: String = "multiEdge",     // Table type discriminator
-    val tenant: String,                 // Tenant name
-    val database: String,               // Database name
-    val table: String,                  // Table name
-    val schema: ModelSchema.MultiEdge,  // MultiEdge schema definition
-    val storage: String,                // Storage URI (`datastore://<namespace>/<table>`)
-    val mode: MutationMode,             // Mutation mode (SYNC, ASYNC, DROP)
-    val active: Boolean,                // Whether the table is active
-    val comment: String,                // Table description
-    val revision: Long,                 // Revision number
-    val createdAt: Long,                // Creation timestamp
-    val createdBy: String,              // Creator
-    val updatedAt: Long,                // Last update timestamp
-    val updatedBy: String,              // Last updater
-)
+{
+  "database": "shop",
+  "collection": "members",
+  "schema": {
+    "type": "vertex",
+    "id": {"type": "string", "description": ""},
+    "properties": [{"name": "name", "type": "string", "nullable": true, "description": ""}]
+  },
+  "storage": null,
+  "mode": "sync",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 1766400000000,
+    "createdBy": "admin",
+    "updatedAt": 1766400000000,
+    "updatedBy": "admin"
+  }
+}
 ```
 
-### AliasDescriptor
+## Aliases
 
-Alias information payload.
+Use an alias in any data path where a collection name goes. Point it at another collection to switch readers and writers at once.
 
-```kotlin
-data class AliasDescriptor(
-    val tenant: String,       // Tenant name
-    val database: String,     // Database name
-    val alias: String,        // Alias name
-    val table: String,        // Target table name
-    val active: Boolean,      // Whether the alias is active
-    val comment: String,      // Alias description
-    val revision: Long,       // Revision number
-    val createdAt: Long,      // Creation timestamp
-    val createdBy: String,    // Creator
-    val updatedAt: Long,      // Last update timestamp
-    val updatedBy: String,    // Last updater
-)
+```bash
+curl -H 'X-Actor-ID: admin' --json '{"alias": "wishes", "collection": "likes"}' \
+  http://localhost:8080/v4/databases/shop/aliases
 ```
 
-### ModelSchema.Edge
+```http
+HTTP/1.1 201 Created
 
-Edge schema definition. The `type` discriminator is `"EDGE"` in requests and `"edge"` in responses.
-
-```kotlin
-data class ModelSchema.Edge(
-    val type: String,                               // "EDGE" (request) / "edge" (response)
-    val source: Field,                              // Source vertex field
-    val target: Field,                              // Target vertex field
-    val properties: List<StructField> = emptyList(),// Edge properties
-    val direction: DirectionType,                   // Direction type (OUT, IN, BOTH)
-    val indexes: List<Index> = emptyList(),          // Index definitions
-    val groups: List<Group> = emptyList(),            // Group definitions
-    val caches: List<Cache> = emptyList(),           // Cache definitions
-)
+{
+  "database": "shop",
+  "alias": "wishes",
+  "collection": "likes",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 1766400000000,
+    "createdBy": "admin",
+    "updatedAt": 1766400000000,
+    "updatedBy": "admin"
+  }
+}
 ```
 
-### ModelSchema.MultiEdge
+## Change
 
-MultiEdge schema definition. Supports multiple edges between the same source-target pair, distinguished by an `id` field. The `type` discriminator is `"MULTI_EDGE"` in requests and `"multiEdge"` in responses.
+Send only the fields to change. A field you send replaces the old one as a whole, so send the full `schema` to add a property.
 
-```kotlin
-data class ModelSchema.MultiEdge(
-    val type: String,                               // "MULTI_EDGE" (request) / "multiEdge" (response)
-    val id: Field,                                  // Edge identifier field (distinguishes multiple edges)
-    val source: Field,                              // Source vertex field
-    val target: Field,                              // Target vertex field
-    val properties: List<StructField> = emptyList(),// Edge properties
-    val direction: DirectionType,                   // Direction type (OUT, IN, BOTH)
-    val indexes: List<Index> = emptyList(),          // Index definitions
-    val groups: List<Group> = emptyList(),            // Group definitions
-    val caches: List<Cache> = emptyList(),           // Cache definitions
-)
+```bash
+curl -X PUT -H 'X-Actor-ID: bob' --json '{"description": "Things people like"}' \
+  http://localhost:8080/v4/databases/shop/aliases/wishes
 ```
 
-### Field
+```http
+HTTP/1.1 200 OK
 
-Vertex field definition. The `type` value is lowercase in JSON (e.g., `"string"`, `"long"`).
-
-```kotlin
-data class Field(
-    val type: PrimitiveType,  // Data type (JSON: lowercase, e.g., "string", "long")
-    val comment: String,      // Field description
-)
+{
+  "database": "shop",
+  "alias": "wishes",
+  "collection": "likes",
+  "description": "Things people like",
+  "active": true,
+  "audit": {
+    "revision": 2,
+    "createdAt": 1766400000000,
+    "createdBy": "admin",
+    "updatedAt": 1766400000000,
+    "updatedBy": "bob"
+  }
+}
 ```
 
-### StructField
+Some things are fixed, because stored rows depend on them:
 
-Property field definition. The `type` value is lowercase in JSON (e.g., `"int"`, `"long"`).
+- names
+- `storage`
+- the schema's `type`, `id`, `source`, `target` and `direction`
+- the type of a property
 
-```kotlin
-data class StructField(
-    val name: String,         // Field name
-    val type: PrimitiveType,  // Data type (JSON: lowercase, e.g., "int", "long")
-    val comment: String,      // Field description
-    val nullable: Boolean,    // Whether the field is nullable
-)
+A new index covers only what is written after it is added.
+
+## Delete
+
+A database, a collection or a queue must be inactive first. A database must also be empty, and a collection must have no alias. An alias can be deleted at any time.
+
+```bash
+curl --json '{"database": "trial"}' http://localhost:8080/v4/databases
 ```
 
-### Index
+```http
+HTTP/1.1 201 Created
 
-Index definition.
-
-```kotlin
-data class Index(
-    val index: String,                              // Index name
-    val fields: List<IndexField>,                   // Indexed fields with sort order
-    val comment: String = "",                       // Index description
-)
+{
+  "database": "trial",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 1766400000000,
+    "createdBy": "anonymous",
+    "updatedAt": 1766400000000,
+    "updatedBy": "anonymous"
+  }
+}
 ```
 
-### IndexField
-
-Index field definition.
-
-```kotlin
-data class IndexField(
-    val field: String,  // Field name
-    val order: Order,   // Sort order (ASC, DESC)
-)
+```bash
+curl -X DELETE http://localhost:8080/v4/databases/trial
 ```
 
-### Group
+```http
+HTTP/1.1 409 Conflict
 
-Group definition for aggregation queries.
-
-```kotlin
-data class Group(
-    val group: String,                              // Group name
-    val type: GroupType,                            // Aggregation type (SUM, COUNT)
-    val fields: List<GroupField>,                   // Group key fields
-    val valueField: String = "-",                   // Value field name
-    val comment: String = "",                       // Group description
-    val directionType: DirectionType = BOTH,        // Direction type
-    val ttl: Long = -1,                             // Time-to-live in milliseconds (-1 = no expiry)
-)
+{
+  "error": {"code": "conflict", "message": "Deactivate it before deleting it"}
+}
 ```
 
-### Cache
-
-Cache definition. Precomputes a bounded, sorted projection of edges (e.g., top-N by score) for low-latency reads.
-
-```kotlin
-data class Cache(
-    val cache: String,                              // Cache name
-    val fields: List<IndexField>,                   // Sort keys with order
-    val limit: Int = 100,                           // Maximum number of pre-sorted entries kept per source key (must be > 0)
-    val comment: String = Constants.DEFAULT_COMMENT,// Cache description
-)
+```bash
+curl -X PUT --json '{"active": false}' http://localhost:8080/v4/databases/trial
 ```
 
-> **Updating `indexes` / `groups` / `caches` via PUT**: these fields live inside `ModelSchema`, so a `PUT /graph/v3/databases/{database}/tables/{table}` body that omits `schema` does **not** change any of them. To change a cache, send the full `schema` payload with the desired `caches` array. This matches the existing semantics for `indexes` and `groups`.
+```http
+HTTP/1.1 200 OK
 
-### DatabaseCreateRequest
-
-Database creation request payload.
-
-```kotlin
-data class DatabaseCreateRequest(
-    val database: String,     // Database name
-    val comment: String,      // Database description
-)
+{
+  "database": "trial",
+  "description": "",
+  "active": false,
+  "audit": {
+    "revision": 2,
+    "createdAt": 1766400000000,
+    "createdBy": "anonymous",
+    "updatedAt": 1766400000000,
+    "updatedBy": "anonymous"
+  }
+}
 ```
 
-### DatabaseUpdateRequest
-
-Database update request payload.
-
-```kotlin
-data class DatabaseUpdateRequest(
-    val active: Boolean?,     // Whether the database is active (optional)
-    val comment: String?,     // Database description (optional)
-)
+```bash
+curl -X DELETE http://localhost:8080/v4/databases/trial
 ```
 
-### TableCreateRequest
-
-Table creation request payload.
-
-```kotlin
-data class TableCreateRequest(
-    val table: String,             // Table name
-    val schema: ModelSchema,       // Schema definition (ModelSchema.Edge or ModelSchema.MultiEdge)
-    val storage: String,           // Storage URI (`datastore://<namespace>/<table>`)
-    val mode: MutationMode,        // Mutation mode (default: SYNC)
-    val comment: String,           // Table description
-)
+```http
+HTTP/1.1 204 No Content
 ```
 
-### TableUpdateRequest
+Deleting a collection or a queue removes the definition, not its rows. Create it again with the same name and the old rows are visible again. Use a new name for a fresh start.
 
-Table update request payload.
+## Several servers
 
-```kotlin
-data class TableUpdateRequest(
-    val active: Boolean?,          // Whether the table is active (optional)
-    val schema: ModelSchema?,      // Schema definition (optional, ModelSchema.Edge or ModelSchema.MultiEdge)
-    val mode: MutationMode?,       // Mutation mode (optional)
-    val comment: String?,          // Table description (optional)
-)
-```
-
-### AliasCreateRequest
-
-Alias creation request payload.
-
-```kotlin
-data class AliasCreateRequest(
-    val alias: String,        // Alias name
-    val table: String,        // Target table name (same database only)
-    val comment: String,      // Alias description
-)
-```
-
-### AliasUpdateRequest
-
-Alias update request payload.
-
-```kotlin
-data class AliasUpdateRequest(
-    val active: Boolean?,     // Whether the alias is active (optional)
-    val table: String?,       // Target table name (optional)
-    val comment: String?,     // Alias description (optional)
-)
-```
-
-### Enums
-
-```kotlin
-enum class MutationMode { SYNC, ASYNC, DROP, DENY }
-enum class DirectionType { BOTH, OUT, IN }
-enum class PrimitiveType { BOOLEAN, BYTE, SHORT, INT, LONG, FLOAT, DOUBLE, STRING, OBJECT }
-enum class Order { ASC, DESC }
-enum class GroupType { SUM, COUNT }
-```
-
-<Aside type="note">
-  `PrimitiveType` values are serialized as **lowercase** in JSON (e.g., `"string"`, `"int"`,
-  `"long"`). All other enums use uppercase (e.g., `"SYNC"`, `"OUT"`).
-</Aside>
-
-### Validation Rules
-
-| Field                         | Rule                                                                 |
-| ----------------------------- | -------------------------------------------------------------------- |
-| Database / Table / Alias name | `^[a-zA-Z][a-zA-Z0-9_-]{0,63}$` — starts with a letter, max 64 chars |
-| Storage URI                   | `^datastore://[a-z_]+/[a-zA-Z0-9_]+$`                                |
-| Comment                       | Max 1000 characters                                                  |
-
-## V2 Compatibility
-
-V3 API wraps the existing V2 DDL services with a new interface. The table below shows the mapping between V2 and V3 terminology.
-
-### Terminology Mapping
-
-| V2 Term | V3 Term  | Description             |
-| ------- | -------- | ----------------------- |
-| Service | Database | Logical database        |
-| Label   | Table    | Table with edge schema  |
-| Alias   | Alias    | Table alias (unchanged) |
-
-### Label Type Mapping
-
-| V2 LabelType | V3 Table Type | Conversion                          |
-| ------------ | ------------- | ----------------------------------- |
-| INDEXED      | edge          | Bidirectional                       |
-| MULTI_EDGE   | multiEdge     | Bidirectional                       |
-| HASH         | edge          | One-way (V2 to V3 only, deprecated) |
-
-### API Endpoint Mapping
-
-| V2 Endpoint                                           | V3 Endpoint                                             |
-| ----------------------------------------------------- | ------------------------------------------------------- |
-| `GET /graph/v2/services`                              | `GET /graph/v3/databases`                               |
-| `GET /graph/v2/services/{service}`                    | `GET /graph/v3/databases/{database}`                    |
-| `POST /graph/v2/services/{service}`                   | `POST /graph/v3/databases`                              |
-| `PUT /graph/v2/services/{service}`                    | `PUT /graph/v3/databases/{database}`                    |
-| `DELETE /graph/v2/services/{service}`                 | `DELETE /graph/v3/databases/{database}`                 |
-| `GET /graph/v2/services/{service}/labels`             | `GET /graph/v3/databases/{database}/tables`             |
-| `GET /graph/v2/services/{service}/labels/{label}`     | `GET /graph/v3/databases/{database}/tables/{table}`     |
-| `POST /graph/v2/services/{service}/labels/{label}`    | `POST /graph/v3/databases/{database}/tables`            |
-| `PUT /graph/v2/services/{service}/labels/{label}`     | `PUT /graph/v3/databases/{database}/tables/{table}`     |
-| `DELETE /graph/v2/services/{service}/labels/{label}`  | `DELETE /graph/v3/databases/{database}/tables/{table}`  |
-| `GET /graph/v2/services/{service}/aliases`            | `GET /graph/v3/databases/{database}/aliases`            |
-| `GET /graph/v2/services/{service}/aliases/{alias}`    | `GET /graph/v3/databases/{database}/aliases/{alias}`    |
-| `POST /graph/v2/services/{service}/aliases/{alias}`   | `POST /graph/v3/databases/{database}/aliases`           |
-| `PUT /graph/v2/services/{service}/aliases/{alias}`    | `PUT /graph/v3/databases/{database}/aliases/{alias}`    |
-| `DELETE /graph/v2/services/{service}/aliases/{alias}` | `DELETE /graph/v3/databases/{database}/aliases/{alias}` |
-
-### MutationMode Mapping
-
-| V2 Mode | V3 Mode | Description                            |
-| ------- | ------- | -------------------------------------- |
-| SYNC    | SYNC    | Synchronous mutation                   |
-| ASYNC   | ASYNC   | Asynchronous mutation                  |
-| IGNORE  | DROP    | Drop mutations silently                |
-| -       | DENY    | Deny mutations (V3 only, throws error) |
-
-### V3 Alias Constraints
-
-V3 aliases can only reference tables within the same database. Cross-database aliases (supported in V2 via `database.table` format) are not available in V3.
+A definition works at once on the server that made it. Other servers read it within 10 seconds (`actionbase.refresh-every`).

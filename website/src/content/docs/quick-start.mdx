@@ -1,264 +1,170 @@
 ---
 title: Quick Start
-description: Run Actionbase and try core operations in minutes.
-hideOverview: true
+description: Run Actionbase and try it in minutes
 ---
 
-import { Aside } from '@astrojs/starlight/components';
-import { User, Package, ArrowRight, ArrowLeft } from '@lucide/astro';
+You need Docker and `curl` 7.82 or later.
 
-<img src="/images/quick-start/quickstart.svg" alt="Actionbase Quick Start Demo" />
-
-## Prerequisites
-
-- Docker
-
-## Start Actionbase
+## Start
 
 ```bash
-docker run -it ghcr.io/kakao/actionbase:standalone
+docker run -p 8080:8080 ghcr.io/kakao/actionbase:standalone
 ```
 
-This runs the server in the background (port 8080) and the CLI in the foreground.
+One container is all there is: a server that stores its data with [SlateDB](https://slatedb.io) on local disk. Use another terminal for the rest.
 
-```
-actionbase>
-```
+## Define
 
-<Aside>The CLI calls REST API internally. Commands show the HTTP requests being made.</Aside>
-
-## Write Data
-
-Load sample data using a preset (at `actionbase>` prompt):
-
-```
-load preset likes
-```
-
-This creates a `likes` database/table and inserts 3 edges:
-
-```
-  │ 3 edges inserted
-  │  - Alice → Phone
-  │  - Bob → Phone
-  │  - Bob → Laptop
-```
-
-```
-Alice --- likes ----> +--------+
-                      | Phone  |
-Bob ----- likes ----> +--------+
-      |
-      |               +--------+
-      +-- likes ----> | Laptop |
-                      +--------+
-```
-
-At write time, Actionbase **precomputes everything** for reads—counts, indexes, ordering for **both directions**. This means you can instantly query:
-
-<div class="icon-rows">
-  <div class="icon-row">
-    "What did Bob like?" <User size={18} /> <ArrowRight size={18} /> <Package size={18} />{' '}
-    (direction: OUT)
-  </div>
-  <div class="icon-row">
-    "Who liked Phone?" <Package size={18} /> <ArrowLeft size={18} /> <User size={18} /> (direction:
-    IN)
-  </div>
-</div>
-
-Counts and indexes ready at write time—no computation at query time.
-
-<details>
-<summary>REST API equivalent</summary>
-
-> To use curl, run with `-p 8080:8080` and use another terminal:
->
-> ```bash
-> docker run -it -p 8080:8080 ghcr.io/kakao/actionbase:standalone
-> ```
-
-**Create service (database)**
+Make a database, and a collection of who likes what. The `recent` index keeps the likes of each person and each thing in order, newest first.
 
 ```bash
-curl -X POST "http://localhost:8080/graph/v2/service/likes" \
-  -H "Content-Type: application/json" \
-  -d '{"desc":"Likes"}'
+curl --json '{"database": "demo"}' http://localhost:8080/v4/databases
 ```
 
-**Create label (table)**
+```http
+HTTP/1.1 201 Created
 
-```bash
-curl -X POST "http://localhost:8080/graph/v2/service/likes/label/likes" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "desc":"Like",
-    "type":"INDEXED",
-    "schema":{
-      "src":{"type":"STRING"},
-      "tgt":{"type":"STRING"},
-      "fields":[{"name":"created_at","type":"LONG","nullable":false}]
-    },
-    "dirType":"BOTH",
-    "storage":"datastore://likes/likes",
-    "indices":[{"name":"recent","fields":[{"name":"created_at","order":"DESC"}]}]
-  }'
+{
+  "database": "demo",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 1766400000000,
+    "createdBy": "anonymous",
+    "updatedAt": 1766400000000,
+    "updatedBy": "anonymous"
+  }
+}
 ```
 
-**Insert edges**
-
 ```bash
-curl -X POST "http://localhost:8080/graph/v3/databases/likes/tables/likes/edges" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "mutations":[
-      {"type":"INSERT","edge":{"version":1737377177245,"source":"Alice","target":"Phone","properties":{"created_at":1737377177245}}},
-      {"type":"INSERT","edge":{"version":1737377177297,"source":"Bob","target":"Phone","properties":{"created_at":1737377177297}}},
-      {"type":"INSERT","edge":{"version":1737377177350,"source":"Bob","target":"Laptop","properties":{"created_at":1737377177350}}}
+curl --json '{
+  "collection": "likes",
+  "schema": {
+    "type": "edge",
+    "source": {"type": "string"},
+    "target": {"type": "string"},
+    "properties": [{"name": "created_at", "type": "long"}],
+    "indexes": [{"name": "recent", "fields": [{"name": "created_at", "order": "desc"}]}]
+  }
+}' http://localhost:8080/v4/databases/demo/collections
+```
+
+```http
+HTTP/1.1 201 Created
+
+{
+  "database": "demo",
+  "collection": "likes",
+  "schema": {
+    "type": "edge",
+    "source": {"type": "string", "description": ""},
+    "target": {"type": "string", "description": ""},
+    "properties": [{"name": "created_at", "type": "long", "nullable": true, "description": ""}],
+    "direction": "both",
+    "indexes": [
+      {"name": "recent", "fields": [{"name": "created_at", "order": "desc"}], "description": ""}
     ]
-  }'
+  },
+  "storage": null,
+  "mode": "sync",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 1766400000000,
+    "createdBy": "anonymous",
+    "updatedAt": 1766400000000,
+    "updatedBy": "anonymous"
+  }
+}
 ```
 
-</details>
-
-## Read Data
-
-### Get
-
-Check if a specific edge exists:
+## Write
 
 ```
-get --source Alice --target Phone
+alice --- likes ---> phone
+bob   --- likes ---> phone
+bob   --- likes ---> laptop
 ```
-
-```
-  │ The edge is found: [Alice -> Phone]
-  │ |---------------|--------|--------|---------------------------|
-  │ | VERSION       | SOURCE | TARGET | PROPERTIES                |
-  │ |---------------|--------|--------|---------------------------|
-  │ | 1737377177245 | Alice  | Phone  | created_at: 1737377177245 |
-  │ |---------------|--------|--------|---------------------------|
-```
-
-<details>
-<summary>REST API equivalent</summary>
 
 ```bash
-curl "http://localhost:8080/graph/v3/databases/likes/tables/likes/edges/get?source=Alice&target=Phone"
+curl --json '{
+  "operations": [
+    {"op": "insert", "edge": {"version": 1, "source": "alice", "target": "phone", "properties": {"created_at": 1}}},
+    {"op": "insert", "edge": {"version": 2, "source": "bob", "target": "phone", "properties": {"created_at": 2}}},
+    {"op": "insert", "edge": {"version": 3, "source": "bob", "target": "laptop", "properties": {"created_at": 3}}}
+  ]
+}' http://localhost:8080/v4/databases/demo/collections/likes/edges
 ```
 
-</details>
+```http
+HTTP/1.1 200 OK
 
-### Scan
-
-<div class="icon-row">
-  <strong>What did Bob like?</strong> <User size={18} /> <ArrowRight size={18} />{' '}
-  <Package size={18} /> (direction: OUT)
-</div>
-
-```
-scan --index recent --start Bob --direction OUT
-```
-
-```
-  │ The 2 edges found (offset: -, hasNext: false)
-  │ |---|---------------|--------|--------|---------------------------|
-  │ | # | VERSION       | SOURCE | TARGET | PROPERTIES                |
-  │ |---|---------------|--------|--------|---------------------------|
-  │ | 1 | 1737377177350 | Bob    | Laptop | created_at: 1737377177350 |
-  │ | 2 | 1737377177297 | Bob    | Phone  | created_at: 1737377177297 |
-  │ |---|---------------|--------|--------|---------------------------|
+{
+  "results": [
+    {"status": "created", "source": "alice", "target": "phone"},
+    {"status": "created", "source": "bob", "target": "phone"},
+    {"status": "created", "source": "bob", "target": "laptop"}
+  ]
+}
 ```
 
-<div class="icon-row">
-  <strong>Who liked Phone?</strong> <Package size={18} /> <ArrowLeft size={18} /> <User size={18} />{' '}
-  (direction: IN)
-</div>
+The write also updated the counts and the index, for both sides. Reads just look them up.
 
-```
-scan --index recent --start Phone --direction IN
-```
+## Read
 
-```
-  │ The 2 edges found (offset: -, hasNext: false)
-  │ |---|---------------|--------|--------|---------------------------|
-  │ | # | VERSION       | SOURCE | TARGET | PROPERTIES                |
-  │ |---|---------------|--------|--------|---------------------------|
-  │ | 1 | 1737377177297 | Bob    | Phone  | created_at: 1737377177297 |
-  │ | 2 | 1737377177245 | Alice  | Phone  | created_at: 1737377177245 |
-  │ |---|---------------|--------|--------|---------------------------|
-```
-
-<Aside type="note">
-  Both directions are precomputed at write time. No additional indexing or query overhead.
-</Aside>
-
-<details>
-<summary>REST API equivalent</summary>
+**Get**: does alice like the phone?
 
 ```bash
-# OUT
-curl "http://localhost:8080/graph/v3/databases/likes/tables/likes/edges/scan/recent?start=Bob&direction=OUT"
-
-# IN
-curl "http://localhost:8080/graph/v3/databases/likes/tables/likes/edges/scan/recent?start=Phone&direction=IN"
+curl 'http://localhost:8080/v4/databases/demo/collections/likes/edges?source=alice&target=phone'
 ```
 
-</details>
+```http
+HTTP/1.1 200 OK
 
-### Count
-
-<div class="icon-row">
-  <strong>How many items did Alice like?</strong> <User size={18} /> <ArrowRight size={18} />{' '}
-  <Package size={18} /> (direction: OUT)
-</div>
-
-```
-count --start Alice --direction OUT
+{
+  "edges": [{"version": 1, "source": "alice", "target": "phone", "properties": {"created_at": 1}}],
+  "nextCursor": null
+}
 ```
 
-```
-  │ |-------|-----------|-------|
-  │ | START | DIRECTION | COUNT |
-  │ |-------|-----------|-------|
-  │ | Alice | OUT       | 1     |
-  │ |-------|-----------|-------|
-```
-
-<div class="icon-row">
-  <strong>How many users liked Phone?</strong> <Package size={18} /> <ArrowLeft size={18} />{' '}
-  <User size={18} /> (direction: IN)
-</div>
-
-```
-count --start Phone --direction IN
-```
-
-```
-  │ |-------|-----------|-------|
-  │ | START | DIRECTION | COUNT |
-  │ |-------|-----------|-------|
-  │ | Phone | IN        | 2     |
-  │ |-------|-----------|-------|
-```
-
-<Aside type="note">Counts are precomputed at write time. No aggregation needed.</Aside>
-
-<details>
-<summary>REST API equivalent</summary>
+**Count**: how many people like the phone?
 
 ```bash
-# OUT
-curl "http://localhost:8080/graph/v3/databases/likes/tables/likes/edges/count?start=Alice&direction=OUT"
-
-# IN
-curl "http://localhost:8080/graph/v3/databases/likes/tables/likes/edges/count?start=Phone&direction=IN"
+curl 'http://localhost:8080/v4/databases/demo/collections/likes/edges/count?target=phone'
 ```
 
-</details>
+```http
+HTTP/1.1 200 OK
 
-## Next Steps
+{
+  "counts": [{"node": "phone", "count": 2}]
+}
+```
 
-- [Core Concepts](/design/concepts/) — How Actionbase works
-- [Build Your Social Media App](/guides/build-your-social-media-app/) — Hands-on guide
-- [CLI Reference](/operations/cli/) — Full CLI documentation
+**Scan**: what does bob like, newest first?
+
+```bash
+curl 'http://localhost:8080/v4/databases/demo/collections/likes/indexes/recent/edges?source=bob'
+```
+
+```http
+HTTP/1.1 200 OK
+
+{
+  "edges": [
+    {"version": 3, "source": "bob", "target": "laptop", "properties": {"created_at": 3}},
+    {"version": 2, "source": "bob", "target": "phone", "properties": {"created_at": 2}}
+  ],
+  "nextCursor": null
+}
+```
+
+## Next steps
+
+- [Core Concepts](/design/concepts/): how it works
+- [API References](/api-references/): every request, with the same kind of examples
+- [Storage Backends](/design/storage-backends/): run it on HBase, SlateDB or Redis
+- [Build Your Social Media App](/guides/build-your-social-media-app/): a hands-on guide

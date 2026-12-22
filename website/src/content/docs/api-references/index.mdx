@@ -1,27 +1,64 @@
 ---
 title: REST API
-description: Actionbase REST API reference
+description: How to call the Actionbase v4 REST API
 sidebar:
   order: 0
 ---
 
-import { Aside } from '@astrojs/starlight/components';
+Actionbase v4 has four small APIs. They all speak JSON under `/v4`.
 
-Actionbase provides REST APIs for metadata management, mutations, and queries.
+- [Metadata](/api-references/metadata/): define databases, collections and aliases
+- [Mutation](/api-references/mutation/): write edges and vertices
+- [Query](/api-references/query/): get, count and scan
+- [Queue](/api-references/queue/): send, poll and commit messages
 
-## Base URL
+## Follow along
 
-- Local: `http://localhost:8080`
-- Deployed: your server URL (e.g., `http://ab.example.com`)
+The pages tell one story: alice likes a phone in a shop. Start an empty server, then run every request from top to bottom, page by page in the order above. You will get the responses shown here. Our tests run these same pages against a real server.
+
+```bash
+docker run -p 8080:8080 ghcr.io/kakao/actionbase:standalone
+```
+
+The requests use `curl --json`, which needs curl 7.82 or later. It sends a `POST` with `Content-Type: application/json`.
+
+## Headers
+
+| Header         | Meaning                                                                  | Default          |
+| -------------- | ------------------------------------------------------------------------ | ---------------- |
+| `X-Actor-ID`   | Who is calling. Kept in `audit` and in the [logs](/operations/wal-cdc/). | `anonymous`      |
+| `X-Request-ID` | An ID to trace the call. Kept in the logs.                               | A generated ULID |
 
 ## Authentication
 
-Internally, Actionbase uses a custom authentication system. We abstracted it via `CustomTokenFilter` interface, but weren't confident the implementation was ready for public release due to security considerations. Given the time available, we focused on documentation and developer experience, leaving the interface without a default implementation. The `Authorization` header is accepted but not validated—any value works, or omit it entirely.
+There is none. Anyone who can reach the server can read and write. Put it on a private network or behind a gateway.
 
-As we continue documenting production operations, we plan to provide authentication support as well.
+## Errors
 
-## APIs
+Every error has the same shape.
 
-- [Metadata API](/api-references/metadata/) — Manage databases, tables, and aliases (v3)
-- [Mutation API](/api-references/mutation/) — Create, update, and delete edges (v3)
-- [Query API](/api-references/query/) — Query edges by count, scan, or get (v3)
+```bash
+curl http://localhost:8080/v4/databases/nowhere
+```
+
+```http
+HTTP/1.1 404 Not Found
+
+{
+  "error": {"code": "not_found", "message": "Database 'nowhere' does not exist"}
+}
+```
+
+| Status | `code`                   | When                                                                      |
+| ------ | ------------------------ | ------------------------------------------------------------------------- |
+| 400    | `bad_request`            | The request does not fit the API or the schema. Nothing is written.       |
+| 404    | `not_found`              | The database, collection, index or path does not exist.                   |
+| 405    | `method_not_allowed`     | The path does not take this method.                                       |
+| 409    | `conflict`               | The name is taken, or the definition is inactive, active or still in use. |
+| 415    | `unsupported_media_type` | The body is not sent as JSON.                                             |
+| 500    | `internal_server_error`  | The server or the storage failed.                                         |
+| 503    | `service_unavailable`    | Another definition change held the lock for 5 seconds. Try again.         |
+
+Unknown fields in a body are an error, so typos do not pass silently.
+
+A write to edges or vertices can also fail for one item only. See [Results](/api-references/mutation/#results).
