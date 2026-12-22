@@ -1,0 +1,49 @@
+---
+title: Actionbase in the Age of Agents
+description: What a database for interactions can do when agents act too
+category: Vision
+sidebar:
+  order: 42
+---
+
+Actionbase was made to store what people do: alice likes a phone, bob follows alice. Agents now act as well. They read, call tools, send messages, and hand work to each other. This is how we see the part Actionbase can play. It is a direction, not a list of finished features.
+
+## An action is still an edge
+
+**Who** did **what** to which **target** describes an agent as well as a person:
+
+```mermaid
+flowchart LR
+    Alice((alice)) -->|asks| Agent((agent))
+    Agent -->|calls| Tool[search]
+    Agent -->|reads| Doc[document]
+    Agent -->|hands over to| Other((another agent))
+```
+
+The questions are the same too. What did this agent do last? How many times was this tool called? Has this document been read? Each is a [get, a count or a scan](/design/concepts/#three-reads).
+
+What changes is the amount. One request from a person can become hundreds of actions by agents. Reads and writes grow, but their shape stays simple.
+
+## Where it fits
+
+| An agent needs                      | In Actionbase                                                     |
+| ----------------------------------- | ----------------------------------------------------------------- |
+| The messages of a conversation      | [Immutable edges](/design/schema/#immutable-edges), read in order |
+| A user's latest conversations       | Edges with an index on the last activity                          |
+| Work to do later                    | A [queue](/design/queue/)                                         |
+| How often something happened        | Counts, ready without adding up rows                              |
+| To try again safely after a failure | The same `version`, sent again, changes nothing                   |
+
+The last one matters more than it seems. Agents stop halfway, and try again. A write that is safe to repeat is a good base for that.
+
+## Where it does not
+
+Actionbase will not store embeddings, search by meaning, or decide what an agent should remember. Other systems do that well. It keeps the facts under them: what happened, in what order, and how often.
+
+## Small enough to read
+
+Agents also choose and run databases now. A system they can work with has a few plain rules, an API they can try with `curl`, and code that fits in one reading. That is one reason v4 is [so much smaller](/stories/engineering/lighter-with-agents/), and why there is an [`AGENTS.md`](https://kakao.github.io/actionbase/AGENTS.md) that tells an agent when to choose Actionbase, and when not to.
+
+## What stays
+
+People and agents will act on the same things, side by side. We want one place that can answer who did what, quickly, whoever it was.

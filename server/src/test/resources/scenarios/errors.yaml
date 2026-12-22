@@ -5,6 +5,16 @@
     reply: {error: {code: bad_request, message: "'price' must be long, got 'cheap'"}}
     collections/likes/edges/count?source=alice: {counts: [{count: 0}]}
 
+- name: a wrong value in a request is named
+  given: []
+  when: {post: collections/likes/edges, body: {operations: [{op: upsert, edge: {version: 1, source: alice, target: phone}}]}}
+  then: {reply: {error: {code: bad_request, message: "'operations.op' cannot be 'upsert'"}}}
+
+- name: a missing field in a request is named
+  given: []
+  when: {post: collections/likes/edges, body: {operations: [{op: insert, edge: {source: alice, target: phone}}]}}
+  then: {reply: {error: {code: bad_request, message: "'operations.edge.version' is missing or has the wrong shape"}}}
+
 - name: an object is not a string
   given: []
   when: {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 1, source: {name: alice}, target: phone}}]}}

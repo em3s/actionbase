@@ -1,0 +1,294 @@
+---
+import logoLight from '../assets/logo-light.svg?url';
+import logoDark from '../assets/logo-dark.svg?url';
+import { Check, Copy, Moon, Sun } from '@lucide/astro';
+import HeroArt from '../components/landing/HeroArt.astro';
+import DemoSection from '../components/landing/DemoSection.astro';
+import ArchDiagram from '../components/landing/ArchDiagram.astro';
+import '../assets/landing-page.css';
+
+const base = import.meta.env.BASE_URL;
+const site = new URL(base, Astro.site).href;
+const pageTitle = 'Actionbase: a database for user interactions at scale';
+const description =
+  'Actionbase serves follows, likes, and views as simple lookups. It has run in production at Kakao for years, ' +
+  'at over a million requests per minute.';
+const ogUrl = new URL('og.png?v=1', site).href;
+const ogImageAlt =
+  'Actionbase, a database for user interactions';
+const repo = 'https://github.com/kakao/actionbase';
+
+const primaryFeatures = [
+  { title: 'Pre-computed Reads', desc: 'Writes keep counts and indexes ready. Reads look them up.' },
+  { title: 'U2U · U2I · I2I', desc: 'One model for user to user, user to item and item to item.' },
+  { title: 'Battle-tested', desc: 'In production at Kakao for years, at over a million requests per minute.' },
+];
+
+const platformFeatures = [
+  { title: 'REST API', desc: 'Every write and read is JSON over HTTP.' },
+  { title: 'WAL and CDC', desc: 'Send writes and changes to Kafka, HBase or S2, if you need them.' },
+  { title: 'One Storage Is Enough', desc: 'HBase, SlateDB or Redis. No other system is required.' },
+];
+
+const collection = 'localhost:8080/v4/databases/demo/collections/likes';
+const steps = [
+  { n: '1', label: 'Run', code: 'docker run -p 8080:8080 \\\n  ghcr.io/kakao/actionbase:standalone' },
+  {
+    n: '2',
+    label: 'Create and write',
+    code: `curl --json '{"database": "demo"}' \\
+  localhost:8080/v4/databases
+curl --json '{"collection": "likes", "schema": {
+    "type": "edge",
+    "source": {"type": "string"},
+    "target": {"type": "string"}}}' \\
+  localhost:8080/v4/databases/demo/collections
+curl --json '{"operations": [{"op": "insert", "edge":
+    {"version": 1, "source": "alice", "target": "phone"}}]}' \\
+  ${collection}/edges`,
+  },
+  {
+    n: '3',
+    label: 'Read',
+    code: `curl '${collection}/edges?source=alice&target=phone'
+curl '${collection}/edges/count?target=phone'`,
+  },
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{pageTitle}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={site} />
+    <link rel="icon" class="js-site-favicon" href={`${base}favicon.svg`} type="image/svg+xml" />
+    <meta property="og:title" content={pageTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={site} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Actionbase" />
+    <meta property="og:image" content={ogUrl} />
+    <meta property="og:image:alt" content={ogImageAlt} />
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <script is:inline>
+      (function () {
+        const stored = typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+        const theme =
+          stored === 'light' || stored === 'dark'
+            ? stored
+            : window.matchMedia('(prefers-color-scheme: dark)').matches
+              ? 'dark'
+              : 'light';
+        document.documentElement.dataset.theme = theme;
+      })();
+    </script>
+
+    <script is:inline define:vars={{ base }}>
+      (function () {
+        const updateFavicon = () => {
+          const isDark = document.documentElement.dataset.theme === 'dark';
+          const favicon = document.querySelector('.js-site-favicon');
+          if (favicon) favicon.href = base + (isDark ? 'favicon-dark.svg' : 'favicon.svg');
+        };
+        updateFavicon();
+        window.addEventListener('theme-change', updateFavicon);
+      })();
+    </script>
+  </head>
+
+  <body>
+    <div class="page">
+      <a class="skip-link" href="#main">Skip to content</a>
+      <nav class="nav">
+        <a class="brand" href={`${base}`}>
+          <img class="brand-logo brand-logo-light" src={logoLight} alt="Actionbase" width="170" height="26" />
+          <img class="brand-logo brand-logo-dark" src={logoDark} alt="Actionbase" width="170" height="26" />
+        </a>
+        <div class="nav-links">
+          <a class="nav-text-link" href={`${base}introduction/`}>Docs</a>
+          <a class="nav-text-link nav-stories" href={`${base}stories/`}>Stories</a>
+          <a href={repo} class="gh-link" aria-label="GitHub">
+            <svg class="gh-icon" viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true">
+              <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
+            </svg>
+          </a>
+          <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle color theme">
+            <Moon class="theme-icon-moon" size={16} aria-hidden="true" />
+            <Sun class="theme-icon-sun" size={16} aria-hidden="true" />
+          </button>
+        </div>
+      </nav>
+
+      <main id="main">
+      <header class="hero">
+        <div class="hero-copy">
+          <h1 class="title">
+            Computed when you write, served as <span class="accent">simple lookups</span>
+          </h1>
+          <p class="lede">
+            One database for follows, likes, recent views and related items.
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href={`${base}quick-start/`}>Quick Start</a>
+            <a class="btn btn-outline" href={`${base}introduction/`}>Explore docs</a>
+          </div>
+        </div>
+
+        <HeroArt />
+      </header>
+      <section class="band">
+        <div class="band-inner">
+          <p class="band-statement">
+            Serving over <span class="accent">a million requests per minute</span>, in production at Kakao.
+          </p>
+          <div class="band-facts">
+            <span class="fact">Apache-2.0</span>
+            <span class="fact">REST</span>
+            <span class="fact">HBase, SlateDB or Redis</span>
+          </div>
+        </div>
+      </section>
+      <DemoSection />
+      <section class="section feature-section">
+        <div class="section-head">
+          <h2>Why Actionbase</h2>
+          <span class="kicker">Built for interaction data</span>
+        </div>
+        <div class="feature-group">
+          <span class="feature-group-label">Core advantages</span>
+          <div class="features features-primary">
+            {
+              primaryFeatures.map((f, i) => (
+                <article class="card card-primary">
+                  <span class="card-num">{String(i + 1).padStart(2, '0')}</span>
+                  <h3>{f.title}</h3>
+                  <p>{f.desc}</p>
+                </article>
+              ))
+            }
+          </div>
+        </div>
+        <div class="feature-group">
+          <span class="feature-group-label">Platform capabilities</span>
+          <div class="features features-secondary">
+            {
+              platformFeatures.map((f, i) => (
+                <article class="card card-secondary">
+                  <span class="card-num">{String(i + 4).padStart(2, '0')}</span>
+                  <h3>{f.title}</h3>
+                  <p>{f.desc}</p>
+                </article>
+              ))
+            }
+          </div>
+        </div>
+      </section>
+      <section class="section arch">
+        <div class="section-head">
+          <h2>Architecture</h2>
+          <span class="kicker">One server, one storage</span>
+        </div>
+        <ArchDiagram />
+      </section>
+      <section class="quickstart">
+        <div class="quickstart-inner">
+          <div class="section-head">
+            <h2>Quick start</h2>
+            <span class="kicker">Three steps</span>
+          </div>
+          <div class="steps">
+            {
+              steps.map((s) => (
+                <div class="step">
+                  <div class="step-head">
+                    <span class="step-num">{s.n}</span>
+                    <span class="step-label">{s.label}</span>
+                    <button
+                      type="button"
+                      class="copy-code"
+                      data-copy-code={s.code}
+                      aria-label={`Copy ${s.label} command`}
+                      title={`Copy ${s.label} command`}
+                    >
+                      <Copy class="copy-icon" size={16} aria-hidden="true" />
+                      <Check class="check-icon" size={16} aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div class="code-wrap">
+                    <pre class="code">{s.code}</pre>
+                  </div>
+                </div>
+              ))
+            }
+          </div>
+          <p class="quickstart-more">
+            See the <a href={`${base}quick-start/`}>Quick Start</a>, or <a href={`${base}guides/build-your-social-media-app/`}>build a small social app</a>.
+          </p>
+        </div>
+      </section>
+      <section class="cta">
+        <div class="cta-inner">
+          <h2>Start building</h2>
+          <p>
+            Read how it works, or run a small app on it.
+          </p>
+          <div class="cta-row cta-center">
+            <a class="btn btn-primary" href={`${base}quick-start/`}>Quick Start</a>
+            <a class="btn btn-outline" href={`${base}introduction/`}>Explore docs</a>
+          </div>
+        </div>
+      </section>
+      </main>
+      <footer class="footer">
+        <div class="footer-inner">
+          <span>© 2026 Kakao Corp. · Apache-2.0</span>
+          <div class="footer-links">
+            <a href={`${base}introduction/`}>Docs</a>
+            <a href={`${base}stories/`}>Stories</a>
+            <a href={repo} aria-label="GitHub">
+              <svg class="gh-icon" viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true">
+                <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
+              </svg>
+            </a>
+          </div>
+        </div>
+      </footer>
+    </div>
+
+    <script>
+      const root = document.documentElement;
+      document.querySelector('[data-theme-toggle]')?.addEventListener('click', () => {
+        const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+        root.dataset.theme = next;
+        try {
+          localStorage.setItem('starlight-theme', next);
+        } catch {
+          /* ignore */
+        }
+        window.dispatchEvent(new Event('theme-change'));
+      });
+
+      document.querySelectorAll('[data-copy-code]').forEach((button) => {
+        const idleLabel = button.getAttribute('aria-label') || 'Copy command';
+        button.addEventListener('click', async () => {
+          const code = button.getAttribute('data-copy-code') || '';
+          try {
+            await navigator.clipboard.writeText(code);
+            button.classList.add('copied');
+            button.setAttribute('aria-label', 'Copied');
+            window.setTimeout(() => {
+              button.classList.remove('copied');
+              button.setAttribute('aria-label', idleLabel);
+            }, 1600);
+          } catch {
+            button.setAttribute('aria-label', 'Copy failed');
+          }
+        });
+      });
+    </script>
+  </body>
+</html>

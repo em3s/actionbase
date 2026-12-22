@@ -20,11 +20,14 @@ import org.springframework.web.reactive.BindingContext
 import org.springframework.web.reactive.config.WebFluxConfigurer
 import org.springframework.web.reactive.result.method.HandlerMethodArgumentResolver
 import org.springframework.web.reactive.result.method.annotation.ArgumentResolverConfigurer
+import org.springframework.web.server.MissingRequestValueException
 import org.springframework.web.server.ResponseStatusException
 import org.springframework.web.server.ServerWebExchange
 import org.springframework.web.server.ServerWebInputException
 import reactor.core.publisher.Mono
 import tools.jackson.core.JacksonException
+import tools.jackson.databind.exc.InvalidFormatException
+import tools.jackson.databind.exc.MismatchedInputException
 import tools.jackson.databind.exc.UnrecognizedPropertyException
 
 @RestController
@@ -87,10 +90,17 @@ class Failures {
     private fun Throwable.message(): String? =
         when (this) {
             is UnrecognizedPropertyException -> "Unknown field '$propertyName'"
+            is InvalidFormatException -> "'$field' cannot be '$value'"
+            is MismatchedInputException -> "'$field' is missing or has the wrong shape"
             is JacksonException -> originalMessage
-            is ResponseStatusException -> reason
+            is MissingRequestValueException -> reason
+            is ServerWebInputException, is CodecException -> "The body is missing or cannot be read"
+            is ResponseStatusException -> reason ?: HttpStatus.valueOf(statusCode.value()).reasonPhrase
             else -> message
         }
+
+    private val JacksonException.field: String
+        get() = path.mapNotNull { it.propertyName }.joinToString(".").ifEmpty { "body" }
 
     private fun Throwable.root(): Throwable = generateSequence(this) { it.cause }.last()
 

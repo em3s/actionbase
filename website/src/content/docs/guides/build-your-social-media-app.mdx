@@ -1,501 +1,215 @@
 ---
 title: Build Your Social Media App
-description: Build social features using Actionbase core functionality
+description: Build follows, likes and a feed with Actionbase
 sidebar:
   order: 1
 ---
 
-import { Steps, Aside } from '@astrojs/starlight/components';
-import {
-  Users,
-  Heart,
-  Home,
-  Package,
-  Table,
-  Search,
-  Zap,
-  BarChart,
-  List,
-  Check,
-  Rocket,
-  UserPlus,
-  RefreshCcw,
-} from '@lucide/astro';
+import { Aside } from '@astrojs/starlight/components';
+
+You will run a small social app and see the API call behind every click. It has three features:
+
+- **Follows**: follow people and see how many followers they have
+- **Likes**: like a post and see who else did
+- **Feed**: read posts from the people you follow
+
+You need Docker and a web browser.
+
+## 1. Start the app
+
+```bash
+docker run -p 8080:8080 ghcr.io/kakao/actionbase:standalone
+```
+
+Open `http://localhost:8080/social.html`. The app is on the left. The **API calls** panel is on the right. Open any call there to see it as curl, with its response.
+
+## 2. Set up
+
+Click **Set up**. The app creates a database and three collections, then adds sample people and posts.
+
+![The Set up screen, with the API calls panel beside it](/images/guides/social-media/01-set-up.png)
+
+These are the first two calls:
+
+```bash
+curl -X POST "http://localhost:8080/v4/databases" \
+  -H "Content-Type: application/json" \
+  -d '{"database": "social"}'
+```
+
+```bash
+curl -X POST "http://localhost:8080/v4/databases/social/collections" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "collection": "follows",
+    "schema": {
+      "type": "edge",
+      "source": {"type": "string"},
+      "target": {"type": "string"},
+      "indexes": [{"name": "recent", "fields": [{"name": "version", "order": "desc"}]}]
+    }
+  }'
+```
+
+A follow is an **edge** from one person to another. `posts` (person to post) and `likes` (person to post) use the same schema.
+
+The `recent` index keeps edges with the newest first. Actionbase updates the index and the counts when you write, so reads do not have to compute them.
+
+You can click **Set up again** at any time. It adds what is missing and keeps what you did.
+
+## 3. Follow someone
+
+You are **alice**. Open **People** and click **Follow** next to bob. His count goes from 2 followers to 3.
+
+![alice follows bob, and the call is open in the panel](/images/guides/social-media/02-follow.png)
+
+The click sends this:
+
+```bash
+curl -X POST "http://localhost:8080/v4/databases/social/collections/follows/edges" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "operations": [
+      {"op": "insert", "edge": {"version": 1766412000000, "source": "alice", "target": "bob"}}
+    ]
+  }'
+```
+
+```json
+{ "results": [{ "status": "created", "source": "alice", "target": "bob" }] }
+```
+
+`version` is the time of the click in milliseconds. When two writes touch the same edge, the higher version wins, even if it arrives first.
 
 <Aside type="tip">
-  New to Actionbase? Start with [Quick Start](/quick-start/) for a concise introduction.
+  If you already clicked **Follow**, this curl answers `idle` instead of `created`. The edge is
+  there with a newer version, so nothing changes. The same follow is never counted twice.
 </Aside>
 
-This guide walks you through building a simple social media application using Actionbase. You will learn how to model and serve activity data for core features such as **follows**, **likes**, and **feeds**.
+To unfollow, the app sends the same body with `"op": "delete"` and a newer version.
 
-<video autoplay loop muted playsinline style="width: 100%; border-radius: 8px; margin: 1rem 0;">
-  <source
-    src="https://github.com/kakao/actionbase/releases/download/examples/hero.webm"
-    type="video/webm"
-  />
-</video>
+## 4. Count and list followers
 
-## What You Will Build
+The People tab reads all the counts in one call:
 
-By the end of this guide, you will have implemented:
+```bash
+curl "http://localhost:8080/v4/databases/social/collections/follows/edges/count?target=bob,carol"
+```
 
-- **Follows** - Users can follow other users
-- **Likes** - Users can like posts
-- **Feed** - Display posts from followed users with real-time like counts
+```json
+{
+  "counts": [
+    { "node": "bob", "count": 3 },
+    { "node": "carol", "count": 2 }
+  ]
+}
+```
 
-These features demonstrate the core pattern behind most social applications.
+`target=bob` counts edges that point to bob, which are his followers. `source=bob` counts the people bob follows.
 
-## Prerequisites
+To know which button to show, the app asks whether alice follows each person. Only the edges that exist come back.
 
-- Docker
-- Web browser
+```bash
+curl "http://localhost:8080/v4/databases/social/collections/follows/edges?source=alice&target=bob,carol"
+```
 
-## Start the Interactive Guide
+```json
+{
+  "edges": [{ "version": 1766412000000, "source": "alice", "target": "bob", "properties": {} }],
+  "nextCursor": null
+}
+```
 
-This guide has an interactive component that runs locally.
+Now click bob's name, then **3 followers**. The list comes from the `recent` index:
 
-<Steps>
+```bash
+curl "http://localhost:8080/v4/databases/social/collections/follows/indexes/recent/edges?target=bob"
+```
 
-1. **Start Actionbase with Docker**
+```json
+{
+  "edges": [
+    { "version": 1766412000000, "source": "alice", "target": "bob", "properties": {} },
+    { "version": 3, "source": "dave", "target": "bob", "properties": {} },
+    { "version": 2, "source": "carol", "target": "bob", "properties": {} }
+  ],
+  "nextCursor": null
+}
+```
+
+![bob's profile with his followers listed](/images/guides/social-media/03-followers.png)
+
+## 5. Like a post
+
+Open **Feed**. It was empty before, and now it shows bob's posts. Click **Like** on the first one.
+
+```bash
+curl -X POST "http://localhost:8080/v4/databases/social/collections/likes/edges" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "operations": [
+      {"op": "insert", "edge": {"version": 1766412060000, "source": "alice", "target": "dog"}}
+    ]
+  }'
+```
+
+```json
+{ "results": [{ "status": "created", "source": "alice", "target": "dog" }] }
+```
+
+A like works just like a follow. Only the collection is different. Click the like count to see who liked the post.
+
+![The feed with a liked post](/images/guides/social-media/04-feed.png)
+
+## 6. See how the feed is read
+
+The feed takes three steps.
+
+1. Read who alice follows.
 
    ```bash
-   docker run -it -p 9300:9300 ghcr.io/kakao/actionbase:standalone
+   curl "http://localhost:8080/v4/databases/social/collections/follows/indexes/recent/edges?source=alice"
    ```
 
-2. **Start the interactive guide**
+2. Read the posts of each person.
 
-   Once the CLI prompt (`actionbase>`) appears:
-
-   ```
-   guide start hands-on-social
+   ```bash
+   curl "http://localhost:8080/v4/databases/social/collections/posts/indexes/recent/edges?source=bob"
    ```
 
-3. **Screen layout**
-
-   You will see the screen with three panels:
-   - **Left**: Progress sidebar showing guide steps
-   - **Center**: Social app UI
-   - **Right**: CLI terminal and API logs
-
-   A popup will walk you through each step. If something goes wrong, click <span class="icon-row"><RefreshCcw size={14} /> **Restart**</span> in the top-left corner.
-
-   ![Screen layout](/images/guides/social-media/00-screen-layout.png)
-
-4. **Open in your browser**
-
-   ```
-   http://localhost:9300
+   ```json
+   {
+     "edges": [
+       { "version": 4, "source": "bob", "target": "dog", "properties": {} },
+       { "version": 1, "source": "bob", "target": "stream", "properties": {} }
+     ],
+     "nextCursor": null
+   }
    ```
 
-   The sections below summarize what you'll see — you can read through without running the guide, or use them as a reference while following along.
+3. Read the like counts of all those posts in one call.
 
-</Steps>
+   ```bash
+   curl "http://localhost:8080/v4/databases/social/collections/likes/edges/count?target=dog,stream"
+   ```
 
-## Follow the Guide
+   ```json
+   {
+     "counts": [
+       { "node": "dog", "count": 3 },
+       { "node": "stream", "count": 0 }
+     ]
+   }
+   ```
 
-From here, continue in the **web browser**. The interactive guide walks you through each step.
+The app merges the posts and sorts them. Step 2 makes one call per person, which is fine for a small app. If people follow thousands of others, store a ready-made feed for each reader instead.
 
-<Steps>
+Post text and images are not in Actionbase. The app keeps them itself, as you would in your own database.
 
-1.  **Welcome**
+## Try more
 
-    Welcome to the Actionbase hands-on guide! In this tutorial, you will:
+- Change **You are** at the top right to see the app as someone else.
+- Unlike a post, then reload the page. The count stays right.
+- Read the code in [`guides/src/social.tsx`](https://github.com/kakao/actionbase/blob/main/guides/src/social.tsx).
 
-    <ul class="icon-rows">
-      <li class="icon-row">
-        <Users size={18} /> Build follows
-      </li>
-      <li class="icon-row">
-        <Heart size={18} /> Build likes
-      </li>
-      <li class="icon-row">
-        <Home size={18} /> See your feed
-      </li>
-    </ul>
-
-    ![Welcome](/images/guides/social-media/01-welcome.png)
-
-2.  **You are @zipdoki**
-
-    You will play as **@zipdoki** throughout this tutorial.
-
-    **Tip:** Press **Enter** to proceed.
-
-    ![Zipdoki intro](/images/guides/social-media/02-zipdoki-intro.png)
-
-3.  **Set Up**
-
-    First, let's load **sample data** so you can focus on building.
-
-    <ul class="icon-rows">
-      <li class="icon-row">
-        <Package size={18} /> Create database & tables
-      </li>
-      <li class="icon-row">
-        <Users size={18} /> Add sample users & posts
-      </li>
-    </ul>
-
-    ![Set Up](/images/guides/social-media/03-set-up.png)
-
-4.  **Load Sample Data**
-
-    Click **Run** to create:
-
-    <ul class="icon-rows">
-      <li class="icon-row">
-        <Package size={18} /> Database with users
-      </li>
-      <li class="icon-row">
-        <Table size={18} /> Posts & likes tables
-      </li>
-    </ul>
-
-    ```bash
-    load preset build-your-social-app
-    ```
-
-    ![Load sample data](/images/guides/social-media/04-load-sample-data.png)
-
-5.  **Select Database**
-
-    Switch to the `social` database.
-
-    <ul class="icon-rows">
-      <li class="icon-row">
-        <Package size={18} /> Use database social
-      </li>
-    </ul>
-
-    ```bash
-    use database social
-    ```
-
-    ![Select database](/images/guides/social-media/05-select-database.png)
-
-6.  **Explore the Data**
-
-    In the previous step, we created these tables:
-
-    <ul class="icon-rows">
-      <li class="icon-row">
-        <Table size={18} /> user_posts — who posted what
-      </li>
-      <li class="icon-row">
-        <Heart size={18} /> user_likes — who liked which post
-      </li>
-    </ul>
-
-    Browse around before we add new interactions.
-
-    ![Explore the Data](/images/guides/social-media/06-explore-the-data.png)
-
-7.  **Follows**
-
-    Let's build a **follow** feature.
-
-    <ul class="icon-rows">
-      <li class="icon-row">
-        <Table size={18} /> Create a table
-      </li>
-      <li class="icon-row">
-        <Users size={18} /> Add a relationship
-      </li>
-      <li class="icon-row">
-        <Search size={18} /> Query it
-      </li>
-    </ul>
-
-    ![Follows](/images/guides/social-media/07-follows.png)
-
-8.  **Create Follows Table**
-
-    Create a `user_follows` table.
-
-    <ul class="icon-rows">
-      <li class="icon-row">
-        <UserPlus size={18} /> Who follows whom
-      </li>
-    </ul>
-
-    ![Create Follows Table](/images/guides/social-media/08-create-follows-table.png)
-
-9.  **Follow a User**
-
-        Make **@zipdoki** follow **@j4rami**. This creates a connection between two users.
-
-        <ul class="icon-rows">
-          <li class="icon-row">
-            <Zap size={18} /> Precomputing count & index
-          </li>
-        </ul>
-
-        ```bash
-        mutate user_follows --type INSERT --source zipdoki --target j4rami ...
-        ```
-
-        <details>
-        <summary>curl</summary>
-
-        ```bash
-        curl -X POST "http://localhost:9300/graph/v3/databases/social/tables/user_follows/edges" \
-            -H "Content-Type: application/json" \
-            -d '{
-              "mutations": [{
-                "type": "INSERT",
-                "edge": {
-                  "version": 1737849600000,
-                  "source": "zipdoki",
-                  "target": "j4rami",
-                  "properties": { "createdAt": 1737849600000 }
-                }
-              }]
-            }'
-        ```
-
-        </details>
-
-        ![Follow a User](/images/guides/social-media/09-follow-a-user.png)
-
-10. **Check Follow Status**
-
-        Verify the follow exists.
-
-        <ul class="icon-rows">
-          <li class="icon-row">
-            <Check size={18} /> Query relationship
-          </li>
-        </ul>
-
-        ```bash
-        get user_follows --source zipdoki --target j4rami
-        ```
-
-        <details>
-        <summary>curl</summary>
-
-        ```bash
-        curl "http://localhost:9300/graph/v3/databases/social/tables/user_follows/edges/get?source=zipdoki&target=j4rami"
-        ```
-
-        </details>
-
-        ![Check Follow Status](/images/guides/social-media/10-check-follow-status.png)
-
-11. **Count Followers**
-
-        Get **@j4rami**'s follower count.
-
-        <ul class="icon-rows">
-          <li class="icon-row">
-            <Rocket size={18} /> No aggregation
-          </li>
-        </ul>
-
-        ```bash
-        count user_follows --start j4rami --direction IN
-        ```
-
-        <details>
-        <summary>curl</summary>
-
-        ```bash
-        curl "http://localhost:9300/graph/v3/databases/social/tables/user_follows/edges/count?start=j4rami&direction=IN"
-        ```
-
-        </details>
-
-        ![Count Followers](/images/guides/social-media/11-count-followers.png)
-
-12. **List Followers**
-
-        Get the list of users following **@j4rami**.
-
-        <ul class="icon-rows">
-          <li class="icon-row">
-            <Rocket size={18} /> Already indexed
-          </li>
-        </ul>
-
-        ```bash
-        scan user_follows --start j4rami --index created_at_desc --direction IN
-        ```
-
-        <details>
-        <summary>curl</summary>
-
-        ```bash
-        curl "http://localhost:9300/graph/v3/databases/social/tables/user_follows/edges/scan/created_at_desc?start=j4rami&direction=IN"
-        ```
-
-        </details>
-
-        ![List Followers](/images/guides/social-media/12-list-followers.png)
-
-13. **Likes**
-
-    Now let's add **likes**. Same pattern as follows.
-
-    <ul class="icon-rows">
-      <li class="icon-row">
-        <Heart size={18} /> A user interacts with a post
-      </li>
-    </ul>
-
-    ![Likes](/images/guides/social-media/13-likes.png)
-
-14. **Like a Post**
-
-        Make **@zipdoki** like **@j4rami**'s post.
-
-        <ul class="icon-rows">
-          <li class="icon-row">
-            <Zap size={18} /> Precomputing count & index
-          </li>
-        </ul>
-
-        ```bash
-        mutate user_likes --type INSERT --source zipdoki --target 1 ...
-        ```
-
-        <details>
-        <summary>curl</summary>
-
-        ```bash
-        curl -X POST "http://localhost:9300/graph/v3/databases/social/tables/user_likes/edges" \
-            -H "Content-Type: application/json" \
-            -d '{
-              "mutations": [{
-                "type": "INSERT",
-                "edge": {
-                  "version": 1737849600000,
-                  "source": "zipdoki",
-                  "target": 1,
-                  "properties": { "createdAt": 1737849600000 }
-                }
-              }]
-            }'
-        ```
-
-        </details>
-
-        ![Like a Post](/images/guides/social-media/14-like-a-post.png)
-
-15. **Check Like Status**
-
-        Verify that **@zipdoki**'s like was recorded.
-
-        <ul class="icon-rows">
-          <li class="icon-row">
-            <Check size={18} /> Query like status
-          </li>
-        </ul>
-
-        ```bash
-        get user_likes --source zipdoki --target 1
-        ```
-
-        <details>
-        <summary>curl</summary>
-
-        ```bash
-        curl "http://localhost:9300/graph/v3/databases/social/tables/user_likes/edges/get?source=zipdoki&target=1"
-        ```
-
-        </details>
-
-        ![Check Like Status](/images/guides/social-media/15-check-like-status.png)
-
-16. **And More**
-
-    Just like follows, you can:
-
-    <ul class="icon-rows">
-      <li class="icon-row">
-        <BarChart size={18} /> Count likes
-      </li>
-      <li class="icon-row">
-        <List size={18} /> List who liked a post
-      </li>
-    </ul>
-
-    Same pattern, same simplicity.
-
-    ![And More](/images/guides/social-media/16-and-more.png)
-
-17. **Feed**
-
-    Your **feed** now shows:
-
-    <ul class="icon-rows">
-      <li class="icon-row">
-        <Users size={18} /> Posts from users you follow
-      </li>
-      <li class="icon-row">
-        <Heart size={18} /> Real like counts
-      </li>
-    </ul>
-
-    This is the core pattern behind most social apps.
-
-    ![Feed](/images/guides/social-media/17-feed.png)
-
-18. **All Done!**
-
-    You just built a **feed** with **follows** and **likes** — all powered by Actionbase.
-
-    Now try it yourself:
-
-    <ul class="icon-rows">
-      <li class="icon-row">
-        <Search size={18} /> Follow someone
-      </li>
-      <li class="icon-row">
-        <Home size={18} /> Check your feed
-      </li>
-      <li class="icon-row">
-        <Heart size={18} /> Like a post
-      </li>
-    </ul>
-
-    ![All Done](/images/guides/social-media/18-all-done.png)
-
-19. **Try It Yourself**
-
-    Now it's your turn to explore. The guide is complete, but the app is fully functional:
-    - **Follow more users** - Search for users and build your network
-    - **Check your feed** - See posts from people you follow
-    - **Like posts** - Interact with content in your feed
-
-    ![Try it yourself](/images/guides/social-media/19-try-it-yourself.png)
-
-</Steps>
-
-## Summary
-
-You just built a feed with follows and likes - all powered by Actionbase.
-
-### What You Learned
-
-| Concept            | Description                                                    |
-| ------------------ | -------------------------------------------------------------- |
-| **Tables**         | Create tables with schemas, indexes, and bidirectional queries |
-| **Mutations**      | Insert edges representing user interactions                    |
-| **Queries**        | Get individual edges, count totals, and scan with indexes      |
-| **Precomputation** | Counts and indexes are computed at write time for fast reads   |
-
-### Next Steps
-
-- [Quick Start](/quick-start/) — Core operations in minutes
-- [CLI Reference](/operations/cli/) — Full CLI documentation
-- [Core Concepts](/design/concepts/) — How Actionbase works
-
-### Share Your Feedback
-
-Was this guide helpful? Did Actionbase's concepts make sense? We'd love to hear your thoughts — questions, suggestions, or issues are all welcome.
-
-[Open an issue on GitHub](https://github.com/kakao/actionbase/issues)
-
-### Behind the Scenes
-
-Curious why we built this guide? [Read the story](https://github.com/kakao/actionbase/issues/454).
+Next, [build a commerce app with live counters](/guides/build-your-commerce-app-with-live-fomo-counters/).

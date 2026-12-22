@@ -1,36 +1,224 @@
 ---
 title: Build Your Commerce App with Live FOMO Counters
-description: Build FOMO-based commerce features using real-time aggregation
+description: Show how many people are viewing and wishing for a product right now
 sidebar:
   order: 2
-  attrs:
-    class: sidebar-wip
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-<Aside type="note">This guide is being prepared.</Aside>
+You will run a small shop that tells you what other people are doing:
 
-This guide will demonstrate how to build FOMO (Fear Of Missing Out) based commerce features using Actionbase's **real-time aggregation** capabilities.
+- **Wishes**: save a product, list your wishes and see the total
+- **"N viewing now"**: how many people have the product open
+- **"N wished recently"**: how many wishes it got in the last few hours
 
-## Features to Implement
+You need Docker and a web browser.
 
-- "N users viewing now" - real-time viewer count
-- "N users wished recently" - time-windowed wish count
-- Time-bucketed interaction aggregation (hourly, minutely, etc.)
-- Property-based aggregation
+## 1. Start the app
 
-## Actionbase Capability: Real-Time Aggregation
+```bash
+docker run -p 8080:8080 ghcr.io/kakao/actionbase:standalone
+```
 
-Actionbase supports real-time aggregation of user interactions:
+Open `http://localhost:8080/commerce.html`. The app is on the left, and the **API calls** panel is on the right.
 
-- **Time buckets**: Aggregate by hour, minute, or custom intervals
-- **Discrete values**: Aggregate by property values
-- **Interaction counts**: Count user interactions in real time
-- **Property aggregation**: Sum, count, and other aggregations on edge properties
+## 2. Set up
 
-This enables commerce features like live viewer counts and trending indicators without external caching or batch processing.
+Click **Set up**. It creates the `commerce` database with three collections and adds a few wishes.
 
-## Coming Soon
+![The Set up screen](/images/guides/commerce/01-set-up.png)
 
-This guide will be available in a future release. Start with the [Build Your Social Media App](/guides/build-your-social-media-app/) guide to learn Actionbase's core functionality first.
+`wishes` holds one edge from a person to each product they wished for. The other two collections are for the live counters. This is how `views_by_minute` is made:
+
+```bash
+curl -X POST "http://localhost:8080/v4/databases" \
+  -H "Content-Type: application/json" \
+  -d '{"database": "commerce"}'
+```
+
+```bash
+curl -X POST "http://localhost:8080/v4/databases/commerce/collections" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "collection": "views_by_minute",
+    "schema": {
+      "type": "edge",
+      "source": {"type": "string"},
+      "target": {"type": "string"},
+      "direction": "in"
+    }
+  }'
+```
+
+`"direction": "in"` keeps counts only for the target. The app never asks what one person viewed, so there is no need to store that side.
+
+## 3. The idea: put the time in the target
+
+Actionbase counts the edges of a target. It does not count by time. So put the time in the target yourself:
+
+```text
+phone@2026-12-22T10:05
+```
+
+This target means "phone, during the minute 10:05 UTC". We call it a **slot**. Each slot has its own count.
+
+An edge is unique for each source and target. If alice opens the page ten times in one minute, it is still one edge, and she counts once.
+
+## 4. Show who is viewing now
+
+Click **Phone**. The page says **1 viewing now**. That is you. Click **Let 4 friends look too**, and it says 5. Click again, and it is still 5.
+
+![Five people are viewing the phone](/images/guides/commerce/02-viewing-now.png)
+
+When a product page opens, the app writes a view to the slot of the current minute. While the page stays open, it writes again each time a new minute starts. The times below are examples.
+
+```bash
+curl -X POST "http://localhost:8080/v4/databases/commerce/collections/views_by_minute/edges" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "operations": [
+      {"op": "insert", "edge": {"version": 1766397840000, "source": "alice", "target": "phone@2025-12-22T10:04"}},
+      {"op": "insert", "edge": {"version": 1766397900000, "source": "alice", "target": "phone@2025-12-22T10:05"}},
+      {"op": "insert", "edge": {"version": 1766397901000, "source": "bob", "target": "phone@2025-12-22T10:05"}}
+    ]
+  }'
+```
+
+```json
+{
+  "results": [
+    { "status": "created", "source": "alice", "target": "phone@2025-12-22T10:04" },
+    { "status": "created", "source": "alice", "target": "phone@2025-12-22T10:05" },
+    { "status": "created", "source": "bob", "target": "phone@2025-12-22T10:05" }
+  ]
+}
+```
+
+Every five seconds the app reads this minute and the one before it, in one call:
+
+```bash
+curl "http://localhost:8080/v4/databases/commerce/collections/views_by_minute/edges/count?target=phone@2025-12-22T10:05,phone@2025-12-22T10:04"
+```
+
+```json
+{
+  "counts": [
+    { "node": "phone@2025-12-22T10:05", "count": 2 },
+    { "node": "phone@2025-12-22T10:04", "count": 1 }
+  ]
+}
+```
+
+The app shows the **larger** of the two, which is 2. It does not add them, because alice is in both slots and would count twice. It reads two slots because a new minute starts empty.
+
+The number is close, not exact. Someone who leaves can stay in it for up to two minutes. Right after a minute starts, a new viewer may not show yet.
+
+## 5. Wish for a product
+
+Click **Wish**. The total goes from 3 wishes to 4, and so does **wished recently**.
+
+One click makes two writes. The first one saves the wish:
+
+```bash
+curl -X POST "http://localhost:8080/v4/databases/commerce/collections/wishes/edges" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "operations": [
+      {"op": "insert", "edge": {"version": 1766397900000, "source": "alice", "target": "phone"}}
+    ]
+  }'
+```
+
+```json
+{ "results": [{ "status": "created", "source": "alice", "target": "phone" }] }
+```
+
+If you already clicked **Wish**, this curl answers `idle`. The wish is there with a newer version, so nothing changes.
+
+The second one adds alice to the slot of the current hour:
+
+```bash
+curl -X POST "http://localhost:8080/v4/databases/commerce/collections/wishes_by_hour/edges" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "operations": [
+      {"op": "insert", "edge": {"version": 1766397900000, "source": "alice", "target": "phone@2025-12-22T10"}}
+    ]
+  }'
+```
+
+```json
+{ "results": [{ "status": "created", "source": "alice", "target": "phone@2025-12-22T10" }] }
+```
+
+## 6. Show recent wishes
+
+"Recently" means this hour and the two hours before it. The app reads three slots and **adds** them:
+
+```bash
+curl "http://localhost:8080/v4/databases/commerce/collections/wishes_by_hour/edges/count?target=phone@2025-12-22T10,phone@2025-12-22T09,phone@2025-12-22T08"
+```
+
+```json
+{
+  "counts": [
+    { "node": "phone@2025-12-22T10", "count": 1 },
+    { "node": "phone@2025-12-22T09", "count": 0 },
+    { "node": "phone@2025-12-22T08", "count": 0 }
+  ]
+}
+```
+
+![Four recent wishes, with the count call open](/images/guides/commerce/03-wished-recently.png)
+
+<Aside type="caution" title="One person can count twice">
+  A slot counts each person once, but a sum of slots does not. If alice wishes at 09:50, removes it,
+  and wishes again at 10:10, she is in two slots and adds 2. Use a sum when a rough number is fine.
+  For an exact number of people, use one slot that covers the whole period, such as a day.
+</Aside>
+
+Removing a wish lowers the total but not **wished recently**. That counter says how many wishes were made, not how many are left.
+
+## 7. List your wishes
+
+Open **My wishes**. The list comes from the `recent` index, and the totals come from one count call.
+
+![alice's wish list](/images/guides/commerce/04-my-wishes.png)
+
+```bash
+curl "http://localhost:8080/v4/databases/commerce/collections/wishes/indexes/recent/edges?source=alice"
+```
+
+```json
+{
+  "edges": [{ "version": 1766397900000, "source": "alice", "target": "phone", "properties": {} }],
+  "nextCursor": null
+}
+```
+
+```bash
+curl "http://localhost:8080/v4/databases/commerce/collections/wishes/edges/count?target=phone,cup"
+```
+
+```json
+{
+  "counts": [
+    { "node": "phone", "count": 4 },
+    { "node": "cup", "count": 1 }
+  ]
+}
+```
+
+## What to know before you use this
+
+- **Counts only.** Actionbase v4 counts edges. It does not sum or average a property, so "total price of recent wishes" is not possible this way.
+- **Old slots stay.** Nothing deletes them for you. Plan how to clean them up before you have a lot of traffic.
+- **Pick the slot size first.** Short slots follow changes quickly. Long slots mean fewer edges and fewer people counted twice.
+
+## Try more
+
+- Open the same product in a second tab and choose another person at the top right. Both tabs count up within five seconds.
+- Read the code in [`guides/src/commerce.tsx`](https://github.com/kakao/actionbase/blob/main/guides/src/commerce.tsx).
+
+Next, [build a gifting app](/guides/build-your-social-gifting-app/).
