@@ -820,7 +820,7 @@ a:hover {
 }
 .arch-svg {
   width: 100%;
-  max-width: 720px;
+  max-width: 460px;
   height: auto;
   display: block;
 }
@@ -1110,11 +1110,6 @@ a:hover {
   }
   .arch-panel {
     padding: 14px;
-    overflow-x: auto;
-    align-items: flex-start;
-  }
-  .arch-svg {
-    min-width: 620px;
   }
 }
 @media (max-width: 560px) {
