@@ -1,0 +1,60 @@
+- name: 늦게 도착한 unlike는 무시한다
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 300, source: alice, target: phone}}]}}
+  when: {post: collections/likes/edges, body: {operations: [{op: delete, edge: {version: 200, source: alice, target: phone}}]}}
+  then:
+    reply: {results: [{status: idle}]}
+    collections/likes/edges?source=alice&target=phone: {edges: [{version: 300}]}
+    collections/likes/edges/count?source=alice: {counts: [{node: alice, count: 1}]}
+
+- name: 같은 like를 두 번 보내도 한 번만 센다
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone}}]}}
+  when: {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone}}]}}
+  then:
+    reply: {results: [{status: idle}]}
+    collections/likes/edges/count?target=phone: {counts: [{node: phone, count: 1}]}
+
+- name: update는 준 속성만 바꾼다
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone, properties: {price: 10, memo: gift}}}]}}
+  when: {post: collections/likes/edges, body: {operations: [{op: update, edge: {version: 200, source: alice, target: phone, properties: {price: 12}}}]}}
+  then:
+    reply: {results: [{status: updated}]}
+    collections/likes/edges?source=alice&target=phone: {edges: [{version: 200, properties: {price: 12, memo: gift}}]}
+    collections/likes/indexes/cheap/edges?source=alice: {edges: [{target: phone, properties: {price: 12, memo: gift}}]}
+
+- name: unlike하면 조회, 색인, 개수에서 함께 사라진다
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone}}, {op: insert, edge: {version: 100, source: alice, target: book}}]}}
+  when: {post: collections/likes/edges, body: {operations: [{op: delete, edge: {version: 200, source: alice, target: phone}}]}}
+  then:
+    reply: {results: [{status: deleted}]}
+    collections/likes/edges?source=alice&target=phone: {edges: []}
+    collections/likes/indexes/recent/edges?source=alice: {edges: [{target: book}]}
+    collections/likes/edges/count?source=alice: {counts: [{count: 1}]}
+    collections/likes/edges/count?target=phone: {counts: [{count: 0}]}
+
+- name: 지운 뒤 더 큰 version으로 다시 like할 수 있다
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone, properties: {memo: old}}}]}}
+    - {post: collections/likes/edges, body: {operations: [{op: delete, edge: {version: 200, source: alice, target: phone}}]}}
+  when: {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 300, source: alice, target: phone}}]}}
+  then:
+    reply: {results: [{status: created}]}
+    collections/likes/edges?source=alice&target=phone: {edges: [{version: 300, properties: {price: null, memo: null}}]}
+    collections/likes/edges/count?source=alice: {counts: [{count: 1}]}
+
+- name: 한 요청에 담긴 같은 edge는 적힌 순서대로 반영한다
+  given: []
+  when:
+    post: collections/likes/edges
+    body:
+      operations:
+        - {op: insert, edge: {version: 100, source: alice, target: phone, properties: {price: 10}}}
+        - {op: update, edge: {version: 200, source: alice, target: phone, properties: {price: 12}}}
+        - {op: delete, edge: {version: 300, source: alice, target: phone}}
+        - {op: insert, edge: {version: 100, source: bob, target: phone}}
+  then:
+    reply: {results: [{status: created}, {status: updated}, {status: deleted}, {status: created, source: bob}]}
+    collections/likes/edges/count?target=phone: {counts: [{count: 1}]}

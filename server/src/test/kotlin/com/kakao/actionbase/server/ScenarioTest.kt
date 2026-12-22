@@ -1,0 +1,136 @@
+package com.kakao.actionbase.server
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.kakao.actionbase.test.ObjectSource
+import com.kakao.actionbase.test.ObjectSourceParameterizedTest
+import com.kakao.actionbase.test.yaml
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT
+import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTestClient
+import org.springframework.http.HttpMethod
+import org.springframework.http.MediaType.APPLICATION_JSON
+import org.springframework.test.web.reactive.server.WebTestClient
+
+@SpringBootTest(webEnvironment = RANDOM_PORT)
+@AutoConfigureWebTestClient(timeout = "30s")
+class ScenarioTest(
+    @Autowired private val client: WebTestClient,
+) {
+    private val database = "shop_${System.nanoTime()}"
+
+    @ObjectSourceParameterizedTest
+    @ObjectSource(file = "scenarios/state.yaml")
+    fun `version이 큰 쓰기가 이긴다`(
+        given: List<Call>,
+        `when`: Call,
+        then: Map<String, JsonNode>,
+    ) = verify(given, `when`, then)
+
+    @ObjectSourceParameterizedTest
+    @ObjectSource(file = "scenarios/query.yaml")
+    fun `쓴 것이 조회에 그대로 보인다`(
+        given: List<Call>,
+        `when`: Call,
+        then: Map<String, JsonNode>,
+    ) = verify(given, `when`, then)
+
+    @ObjectSourceParameterizedTest
+    @ObjectSource(file = "scenarios/kinds.yaml")
+    fun `종류마다 자기 규칙대로 산다`(
+        given: List<Call>,
+        `when`: Call,
+        then: Map<String, JsonNode>,
+    ) = verify(given, `when`, then)
+
+    @ObjectSourceParameterizedTest
+    @ObjectSource(file = "scenarios/metadata.yaml")
+    fun `정의는 안전하게 바뀐다`(
+        given: List<Call>,
+        `when`: Call,
+        then: Map<String, JsonNode>,
+    ) = verify(given, `when`, then)
+
+    @ObjectSourceParameterizedTest
+    @ObjectSource(file = "scenarios/errors.yaml")
+    fun `잘못된 요청은 이유와 함께 거절되고 아무것도 바꾸지 않는다`(
+        given: List<Call>,
+        `when`: Call,
+        then: Map<String, JsonNode>,
+    ) = verify(given, `when`, then)
+
+    data class Call(
+        val post: String? = null,
+        val put: String? = null,
+        val get: String? = null,
+        val delete: String? = null,
+        val body: JsonNode? = null,
+    ) {
+        val method =
+            listOf(HttpMethod.POST to post, HttpMethod.PUT to put, HttpMethod.GET to get, HttpMethod.DELETE to delete).single {
+                it.second !=
+                    null
+            }
+    }
+
+    private fun verify(
+        given: List<Call>,
+        action: Call,
+        then: Map<String, JsonNode>,
+    ) {
+        send(Call(post = "", body = yaml.readTree("{database: $database}")))
+        definitions.values.forEach { send(it).shouldSucceed() }
+        given.forEach { send(it).shouldSucceed() }
+        send(action).shouldContain(then.getValue("reply"))
+        (then - "reply").forEach { (path, expected) -> send(Call(get = path)).shouldContain(expected) }
+    }
+
+    private fun send(call: Call): JsonNode =
+        call.method.let { (method, path) ->
+            client
+                .method(method)
+                .uri("/v4/databases" + if (path!!.isEmpty()) "" else "/$database/$path")
+                .contentType(APPLICATION_JSON)
+                .run { call.body?.let { bodyValue(it.toString()) } ?: this }
+                .exchange()
+                .expectBody()
+                .returnResult()
+                .let { reply ->
+                    yaml.createObjectNode().put("status", reply.status.value()).also { node ->
+                        reply.responseBody?.takeIf { it.isNotEmpty() }?.let { node.set<JsonNode>("body", yaml.readTree(it)) }
+                    }
+                }
+        }
+
+    private fun JsonNode.shouldSucceed() = assertTrue(this["status"].asInt() < 400, toString())
+
+    private fun JsonNode.shouldContain(expected: JsonNode) =
+        assertEquals(expected.toPrettyString(), (this["body"] ?: this).only(expected).toPrettyString())
+
+    private fun JsonNode.only(expected: JsonNode): JsonNode =
+        when {
+            expected.isObject && isObject -> {
+                yaml.createObjectNode().also { node ->
+                    expected.fieldNames().forEach { name -> this[name]?.let { node.set<JsonNode>(name, it.only(expected[name])) } }
+                }
+            }
+
+            expected.isArray && isArray -> {
+                yaml.createArrayNode().also { node -> forEachIndexed { i, item -> node.add(expected[i]?.let { item.only(it) } ?: item) } }
+            }
+
+            else -> {
+                this
+            }
+        }
+
+    private companion object {
+        val definitions: Map<String, Call> =
+            yaml.readValue(
+                ScenarioTest::class.java.getResourceAsStream("/scenarios/definitions.yaml"),
+                yaml.typeFactory.constructMapType(Map::class.java, String::class.java, Call::class.java),
+            )
+    }
+}
