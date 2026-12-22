@@ -54,13 +54,11 @@ class Queues(
         messages: List<NewMessage>,
         origin: Origin,
     ): Mono<List<Sent>> =
-        Mono.defer {
-            catalog.queue(database, name).let { queue ->
-                mutations
-                    .write(database, name, messages.map { Operation(Op.INSERT, it.edge(queue)) }, origin, Mode.SYNC)
-                    .map { results -> results.map { Sent(it.status, (it.source as Long).toInt(), it.target as String, it.error) } }
-            }
-        }
+        Mono
+            .fromCallable { catalog.queue(database, name) }
+            .map { queue -> messages.map { Operation(Op.INSERT, it.edge(queue)) } }
+            .flatMap { mutations.write(database, name, it, origin, Mode.SYNC) }
+            .map { results -> results.map { Sent(it.status, (it.source as Long).toInt(), it.target as String, it.error) } }
 
     fun poll(
         database: String,
@@ -70,12 +68,11 @@ class Queues(
         until: Long?,
         limit: Int,
     ): Mono<Messages> =
-        Mono.defer {
-            checkPartition(database, name, partition)
-            queries
-                .scan(database, name, SEQ, partition, Direction.OUT, range(after, until), limit = limit)
-                .map { page -> page.edges.map(::message).let { Messages(it, it.lastOrNull()?.seq ?: after) } }
-        }
+        Mono
+            .fromCallable { checkPartition(database, name, partition) }
+            .flatMap { queries.scan(database, name, SEQ, partition, Direction.OUT, range(after, until), limit = limit) }
+            .map { page -> page.edges.map(::message) }
+            .map { messages -> Messages(messages, messages.lastOrNull()?.seq ?: after) }
 
     fun commit(
         database: String,
@@ -83,29 +80,22 @@ class Queues(
         partition: Int,
         until: Long,
         origin: Origin,
-    ): Mono<Int> =
-        Mono.defer {
-            checkPartition(database, name, partition)
-            mutations
-                .deleteRange(database, name, SEQ, "$partition", Direction.OUT, "$SEQ:lte:$until", COMMIT_BATCH, origin)
-                .expand { if (it < COMMIT_BATCH) Mono.empty() else commitBatch(database, name, partition, until, origin) }
-                .reduce(Int::plus)
-        }
-
-    private fun commitBatch(
-        database: String,
-        name: String,
-        partition: Int,
-        until: Long,
-        origin: Origin,
-    ): Mono<Int> = mutations.deleteRange(database, name, SEQ, "$partition", Direction.OUT, "$SEQ:lte:$until", COMMIT_BATCH, origin)
+    ): Mono<Int> {
+        val commitBatch = mutations.deleteRange(database, name, SEQ, "$partition", Direction.OUT, "$SEQ:lte:$until", COMMIT_BATCH, origin)
+        return Mono
+            .fromCallable { checkPartition(database, name, partition) }
+            .flatMap { commitBatch }
+            .expand { deleted -> if (deleted < COMMIT_BATCH) Mono.empty() else commitBatch }
+            .reduce(Int::plus)
+    }
 
     private fun checkPartition(
         database: String,
         name: String,
         partition: Int,
-    ) = catalog.queue(database, name).let {
-        require(partition in 0 until it.partitions) { "partition must be in 0..${it.partitions - 1}, got $partition" }
+    ) {
+        val partitions = catalog.queue(database, name).partitions
+        require(partition in 0 until partitions) { "partition must be in 0..${partitions - 1}, got $partition" }
     }
 
     private fun NewMessage.edge(queue: Queue): Edge =

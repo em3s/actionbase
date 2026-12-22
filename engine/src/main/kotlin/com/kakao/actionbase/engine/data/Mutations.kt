@@ -6,6 +6,7 @@ import com.kakao.actionbase.codec.Direction
 import com.kakao.actionbase.codec.Event
 import com.kakao.actionbase.codec.Json
 import com.kakao.actionbase.codec.Key
+import com.kakao.actionbase.codec.Layout
 import com.kakao.actionbase.codec.Op
 import com.kakao.actionbase.codec.Operation
 import com.kakao.actionbase.codec.Schema
@@ -58,16 +59,30 @@ class Mutations(
         lock: Boolean = true,
     ): Mono<List<Result>> =
         Mono
-            .defer {
-                catalog.collection(database, name).let { collection ->
-                    Request(collection, name, origin, mode ?: collection.mode, lock).run {
-                        require(this.mode == Mode.SYNC || wal.enabled) { "Async mode needs a WAL, and this server has none" }
-                        changes(operations).let { changes ->
-                            wal.append(changes.map { it.record }).then(if (this.mode == Mode.ASYNC) queue(changes) else apply(changes))
+            .fromCallable {
+                val collection = catalog.collection(database, name)
+                val ctx = Context(collection, tables.of(collection), name, origin, mode ?: collection.mode, lock)
+                require(ctx.mode == Mode.SYNC || wal.enabled) { "Async mode needs a WAL, and this server has none" }
+                ctx to operations.map { ctx.toChange(it) }
+            }.flatMap { (ctx, changes) ->
+                wal
+                    .append(changes.map { it.record })
+                    .thenMany(Flux.fromIterable(changes.groupBy { it.record.key }.values))
+                    .flatMap { group ->
+                        when {
+                            ctx.mode == Mode.ASYNC -> Mono.just(group.map { Outcome(it, Status.QUEUED) })
+                            ctx.schema is Schema.ImmutableEdge -> append(ctx, group)
+                            else -> readModifyWrite(ctx, group)
+                        }.onErrorResume { error ->
+                            log.error("Write failed on {}.{}", database, name, error)
+                            Mono.just(group.map { Outcome(it, Status.ERROR, error = error.message ?: error.toString()) })
                         }
+                    }.collectList()
+                    .map { groups ->
+                        val outcomes = groups.flatten().associateBy { it.change }
+                        changes.map { outcomes.getValue(it).toResult(ctx.schema) }
                     }
-                }
-            }.uninterrupted()
+            }.runEvenIfCancelled()
 
     fun deleteRange(
         database: String,
@@ -79,43 +94,95 @@ class Mutations(
         limit: Int,
         origin: Origin,
     ): Mono<Int> =
-        Mono.defer {
-            require(catalog.collection(database, name).schema is Schema.ImmutableEdge) { "Only immutable edges can be deleted by range" }
-            queries
-                .scan(database, name, index, node, direction, range = range, limit = limit)
-                .map { page -> page.edges.map { Operation(Op.DELETE, it) } }
-                .flatMap { deletes -> if (deletes.isEmpty()) Mono.just(0) else deleted(database, name, deletes, origin) }
-        }
-
-    private fun deleted(
-        database: String,
-        name: String,
-        deletes: List<Operation>,
-        origin: Origin,
-    ): Mono<Int> =
-        write(database, name, deletes, origin, Mode.SYNC).map { results ->
-            results.find { it.status == Status.ERROR }?.let { throw IllegalStateException(it.error) }
-            results.size
-        }
-
-    private class Request(
-        val collection: Collection,
-        val name: String,
-        val origin: Origin,
-        val mode: Mode,
-        val lock: Boolean,
-    ) {
-        val schema = collection.schema
-
-        fun changes(operations: List<Operation>): List<Change> =
-            operations.map { it.withJson(schema) }.mapIndexed { order, operation ->
-                schema.event(operation).let { Change(order, it, record(operation, it.key)) }
+        Mono
+            .fromCallable {
+                require(
+                    catalog.collection(database, name).schema is Schema.ImmutableEdge,
+                ) { "Only immutable edges can be deleted by range" }
+            }.flatMap { queries.scan(database, name, index, node, direction, range, limit = limit) }
+            .flatMap { page -> write(database, name, page.edges.map { Operation(Op.DELETE, it) }, origin, Mode.SYNC) }
+            .map { results ->
+                check(results.none { it.status == Status.ERROR }) { results.firstNotNullOf { it.error } }
+                results.size
             }
 
-        private fun record(
-            operation: Operation,
-            key: Key,
-        ): Record =
+    private fun append(
+        ctx: Context,
+        group: List<Change>,
+    ): Mono<List<Outcome>> =
+        ctx.table
+            .write(group.flatMap { ctx.layout.append(it.event) })
+            .thenReturn(group.map { Outcome(it, if (it.event.op == Op.DELETE) Status.DELETED else Status.CREATED) })
+
+    private fun readModifyWrite(
+        ctx: Context,
+        group: List<Change>,
+    ): Mono<List<Outcome>> {
+        val key = group.first().event.key
+        val rmw = {
+            ctx.table
+                .get(listOf(ctx.layout.stateKey(key)))
+                .map { rows -> rows.firstOrNull()?.let { ctx.layout.decodeState(it.value) } ?: State() }
+                .flatMap { before ->
+                    val states = group.runningFold(before) { state, change -> ctx.layout.next(state, change.event) }
+                    val outcomes =
+                        group.mapIndexed {
+                            i,
+                            change,
+                            ->
+                            Outcome(change, status(states[i], states[i + 1]), states[i], states[i + 1])
+                        }
+                    ctx.table
+                        .write(ctx.layout.change(key, before, states.last()))
+                        .then(cdc.append(outcomes.map { ctx.toCdc(it) }))
+                        .thenReturn(outcomes)
+                }
+        }
+        return if (ctx.lock) locks.hold(ctx.table, ctx.layout.lockKey(key), rmw) else rmw()
+    }
+
+    private companion object {
+        val log = LoggerFactory.getLogger(Mutations::class.java)
+    }
+}
+
+private class Change(
+    val event: Event,
+    val record: Record,
+)
+
+private class Outcome(
+    val change: Change,
+    val status: Status,
+    val before: State = State(),
+    val after: State = State(),
+    val error: String? = null,
+) {
+    fun toResult(schema: Schema): Result {
+        val key = change.event.key
+        return when (schema) {
+            is Schema.MultiEdge, is Schema.Vertex -> Result(status, id = key.source, error = error)
+            is Schema.Edge, is Schema.ImmutableEdge -> Result(status, source = key.source, target = key.target, error = error)
+        }
+    }
+}
+
+private class Context(
+    val collection: Collection,
+    val table: Table,
+    val name: String,
+    val origin: Origin,
+    val mode: Mode,
+    val lock: Boolean,
+) {
+    val schema = collection.schema
+    val layout = collection.layout
+
+    fun toChange(request: Operation): Change {
+        val operation = request.withJson(schema)
+        val event = schema.event(operation)
+        return Change(
+            event,
             Record(
                 id = ulid(),
                 time = System.currentTimeMillis(),
@@ -127,108 +194,30 @@ class Mutations(
                 mode = mode,
                 actor = origin.actor,
                 requestId = origin.requestId,
-                key = if (schema is Schema.ImmutableEdge) "${key.source}" else "${key.source}:${key.target}",
-            )
+                key = if (schema is Schema.ImmutableEdge) "${event.key.source}" else "${event.key.source}:${event.key.target}",
+            ),
+        )
     }
 
-    private class Change(
-        val order: Int,
-        val event: Event,
-        val record: Record,
-    )
-
-    private fun Request.queue(changes: List<Change>): Mono<List<Result>> = Mono.just(changes.map { result(it, Status.QUEUED) })
-
-    private fun Request.apply(changes: List<Change>): Mono<List<Result>> =
-        tables.of(collection).let { table ->
-            Flux
-                .fromIterable(if (schema is Schema.ImmutableEdge) listOf(changes) else changes.groupBy { it.event.key }.values)
-                .flatMap { group -> apply(table, group).onErrorResume { failed(group, it) } }
-                .collectList()
-                .map { groups -> groups.flatten().sortedBy { it.first }.map { it.second } }
-        }
-
-    private fun Request.apply(
-        table: Table,
-        changes: List<Change>,
-    ): Mono<List<Pair<Int, Result>>> =
-        when {
-            schema is Schema.ImmutableEdge -> append(table, changes)
-            lock -> locks.hold(table, collection.layout.lockKey(changes.first().event.key)) { change(table, changes) }
-            else -> change(table, changes)
-        }
-
-    private fun Request.append(
-        table: Table,
-        changes: List<Change>,
-    ): Mono<List<Pair<Int, Result>>> =
-        table
-            .write(changes.flatMap { collection.layout.append(it.event) })
-            .thenReturn(changes.map { it.order to result(it, if (it.event.op == Op.DELETE) Status.DELETED else Status.CREATED) })
-
-    private fun Request.change(
-        table: Table,
-        changes: List<Change>,
-    ): Mono<List<Pair<Int, Result>>> =
-        changes.first().event.key.let { key ->
-            table
-                .get(listOf(collection.layout.stateKey(key)))
-                .map { rows -> rows.firstOrNull()?.let { collection.layout.decodeState(it.value) } ?: State() }
-                .map { stored -> changes.runningFold(stored) { state, change -> collection.layout.next(state, change.event) } }
-                .flatMap { states ->
-                    states.zipWithNext(::status).let { statuses ->
-                        table
-                            .write(collection.layout.change(key, states.first(), states.last()))
-                            .then(cdc.append(changes.indices.map { changed(changes[it], statuses[it], states[it], states[it + 1]) }))
-                            .thenReturn(changes.zip(statuses) { change, status -> change.order to result(change, status) })
-                    }
-                }
-        }
-
-    private fun Request.changed(
-        change: Change,
-        status: Status,
-        before: State,
-        after: State,
-    ): Record =
-        change.record.copy(
-            status = status,
-            before = item(change.event.key, before),
-            after = item(change.event.key, after),
+    fun toCdc(outcome: Outcome): Record {
+        val key = outcome.change.event.key
+        return outcome.change.record.copy(
+            status = outcome.status,
+            before = layout.item(key, outcome.before),
+            after = layout.item(key, outcome.after),
         )
-
-    private fun Request.item(
-        key: Key,
-        state: State,
-    ): Any? =
-        when {
-            !state.active -> null
-            schema is Schema.Vertex -> collection.layout.vertex(key, state)
-            else -> collection.layout.edge(key, state)
-        }
-
-    private fun Request.failed(
-        changes: List<Change>,
-        error: Throwable,
-    ): Mono<List<Pair<Int, Result>>> =
-        Mono.fromCallable {
-            log.error("Write failed on {}.{}", collection.database, collection.collection, error)
-            changes.map { it.order to result(it, Status.ERROR).copy(error = error.message ?: error.toString()) }
-        }
-
-    private fun Request.result(
-        change: Change,
-        status: Status,
-    ): Result =
-        when (schema) {
-            is Schema.MultiEdge, is Schema.Vertex -> Result(status, id = change.event.key.source)
-            is Schema.Edge, is Schema.ImmutableEdge -> Result(status, source = change.event.key.source, target = change.event.key.target)
-        }
-
-    private companion object {
-        val log = LoggerFactory.getLogger(Mutations::class.java)
     }
 }
+
+private fun Layout.item(
+    key: Key,
+    state: State,
+): Any? =
+    when {
+        !state.active -> null
+        schema is Schema.Vertex -> vertex(key, state)
+        else -> edge(key, state)
+    }
 
 private fun status(
     before: State,
@@ -243,15 +232,15 @@ private fun status(
 
 private fun State.visible(): State = copy(createdAt = null, deletedAt = null)
 
-private fun Operation.withJson(schema: Schema): Operation =
-    schema.properties.filter { it.type == Type.OBJECT }.map { it.name }.toSet().let { objects ->
-        copy(
-            edge = edge?.run { copy(properties = properties.withJson(objects)) },
-            vertex = vertex?.run { copy(properties = properties.withJson(objects)) },
-        )
-    }
+private fun Operation.withJson(schema: Schema): Operation {
+    val objects = schema.properties.filter { it.type == Type.OBJECT }.map { it.name }
+    return copy(
+        edge = edge?.run { copy(properties = properties.withJson(objects)) },
+        vertex = vertex?.run { copy(properties = properties.withJson(objects)) },
+    )
+}
 
-private fun Map<String, Any?>.withJson(objects: Set<String>): Map<String, Any?> =
+private fun Map<String, Any?>.withJson(objects: List<String>): Map<String, Any?> =
     mapValues { (name, value) -> if (name in objects && value != null && value !is Json) Json(json.writeValueAsString(value)) else value }
 
-private fun <T : Any> Mono<T>.uninterrupted(): Mono<T> = Mono.defer { Mono.fromFuture(toFuture().thenApply { it!! }, true) }
+private fun <T : Any> Mono<T>.runEvenIfCancelled(): Mono<T> = Mono.defer { Mono.fromFuture(toFuture().thenApply { it!! }, true) }
