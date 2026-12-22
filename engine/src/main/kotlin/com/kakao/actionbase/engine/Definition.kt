@@ -73,11 +73,14 @@ data class Collection(
 
     override fun checkReplaceable(next: Definition) {
         require(next is Collection && next.storage == storage) { "The storage of a collection cannot change" }
-        require(next.schema.identity() == schema.identity()) { "The type, id, source and target of a collection cannot change" }
-        schema.properties.forEach { old ->
+        require(next.schema.identity() == schema.identity()) { "The type, direction, id, source and target of a collection cannot change" }
+        val before = schema.properties.associateBy { it.name }
+        next.schema.properties.forEach {
+            val old = before[it.name]
+            require(old == null || it.type == old.type) { "The type of property '${it.name}' cannot change" }
             require(
-                next.schema.properties.none { it.name == old.name && it.type != old.type },
-            ) { "The type of property '${old.name}' cannot change" }
+                it.nullable || old?.nullable == false,
+            ) { "Property '${it.name}' must be nullable, because rows may be stored without it" }
         }
     }
 
