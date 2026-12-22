@@ -1,0 +1,28 @@
+[versions]
+kotlin = "2.5.0"
+spring-boot = "4.2.1"
+spotless = "8.12.0"
+
+[plugins]
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-spring = { id = "org.jetbrains.kotlin.plugin.spring", version.ref = "kotlin" }
+spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }
+spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
+
+[libraries]
+spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
+spring-webflux = { module = "org.springframework.boot:spring-boot-starter-webflux" }
+spring-actuator = { module = "org.springframework.boot:spring-boot-starter-actuator" }
+prometheus = { module = "io.micrometer:micrometer-registry-prometheus" }
+spring-test = { module = "org.springframework.boot:spring-boot-starter-webflux-test" }
+junit = { module = "org.junit.jupiter:junit-jupiter" }
+junit-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+reactor = { module = "io.projectreactor:reactor-core" }
+jackson-kotlin = { module = "tools.jackson.module:jackson-module-kotlin" }
+slf4j = { module = "org.slf4j:slf4j-api" }
+lz4 = "org.lz4:lz4-java:1.8.0"
+jackson-annotations = "com.fasterxml.jackson.core:jackson-annotations:2.21"
+jackson2-yaml = "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.21.1"
+jackson2-kotlin = "com.fasterxml.jackson.module:jackson-module-kotlin:2.21.1"
+junit5 = "org.junit.jupiter:junit-jupiter:5.14.3"
+junit5-launcher = "org.junit.platform:junit-platform-launcher:1.14.3"

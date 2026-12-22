@@ -1,103 +1,16 @@
-import actionbase.dependencies.Dependencies
-
 plugins {
-    id("actionbase.kotlin-conventions")
-    id("actionbase.reactor-conventions")
+    `java-library`
     `java-test-fixtures`
 }
 
-ext["jvmArgs"] = listOf("--add-opens=java.base/java.nio=ALL-UNNAMED")
-
-tasks {
-    jar {
-        duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-    }
-}
-
 dependencies {
-    // core
-    implementation(project(":codec-java"))
-    implementation(project(":core"))
-    implementation(Dependencies.LZ4.LZ4)
-    implementation(Dependencies.Cache.CAFFEINE)
-    implementation(Dependencies.Validation.JAKARTA_VALIDATION_API)
-
-    // reactor
-    implementation(Dependencies.Reactor.CORE)
-    implementation(Dependencies.Reactor.KOTLIN_EXTENSIONS)
-
-    // json
-    implementation(Dependencies.Jackson.JACKSON_KOTLIN)
-
-    // logging
-    implementation(Dependencies.Logging.SLF4J_API)
-    implementation(Dependencies.Logging.LOGBACK_CLASSIC)
-
-    // HBase
-    implementation(Dependencies.HBase.CLIENT)
-    implementation(Dependencies.HBase.MAPREDUCE)
-    implementation(Dependencies.HBase.HGRAPHDB) {
-        exclude("com.google.cloud.bigtable")
-        exclude("org.apache.hbase")
-    }
-
-    // kafka
-    implementation(Dependencies.Kafka.CLIENTS)
-
-    // SQL
-    implementation(Dependencies.Calcite.CORE)
-
-    // RDB
-    implementation(Dependencies.DatabasePool.HIKARICP)
-    implementation(Dependencies.Exposed.CORE)
-    implementation(Dependencies.Exposed.JAVA_TIME)
-    implementation(Dependencies.Exposed.DAO)
-    implementation(Dependencies.Exposed.JDBC)
-    runtimeOnly(Dependencies.Database.H2)
-
-    // test
-    testImplementation(Dependencies.Testing.KOTEST_ASSERTIONS_CORE)
-    testImplementation(Dependencies.Testing.KOTEST_RUNNER_JUNIT5)
-    testImplementation(Dependencies.Reactor.TEST)
-    testImplementation(Dependencies.Testing.MOCKK)
-    testImplementation(Dependencies.Testing.BLOCKHOUND)
-
-    testImplementation(testFixtures(project(":core")))
-
-    // for testFixtures
-    testFixturesApi(Dependencies.Reactor.TEST)
-    testFixturesApi(platform(Dependencies.Testing.JUNIT_BOM))
-    testFixturesApi(Dependencies.Testing.JUPITER_API)
-    testFixturesApi(Dependencies.Jackson.JACKSON_CORE)
-    testFixturesApi(Dependencies.Jackson.JACKSON_DATABIND)
-    testFixturesApi(Dependencies.Jackson.JACKSON_YAML)
-    testFixturesApi(Dependencies.Jackson.JACKSON_KOTLIN)
-    testFixturesApi(kotlin("test"))
-
-    testFixturesApi(dependencies.platform(Dependencies.Testing.JUNIT_BOM))
-    testFixturesApi(Dependencies.Testing.JUPITER_API)
-    testFixturesApi(Dependencies.Testing.JUPITER_ENGINE)
-    testFixturesApi(Dependencies.Testing.JUPITER_PARAMS)
-
-    // JUnit Platform
-    testFixturesApi(Dependencies.Testing.PLATFORM_LAUNCHER)
-    testFixturesApi(Dependencies.Testing.PLATFORM_ENGINE)
-
-    testFixturesApi(Dependencies.HBase.TESTING_UTIL)
-    testFixturesRuntimeOnly(Dependencies.Logging.RELOAD4J)
-}
-
-tasks.withType<Test>().all {
-    jvmArgs =
-        listOf(
-            "--add-opens=java.base/java.lang=ALL-UNNAMED",
-            "--add-opens=java.base/java.util=ALL-UNNAMED",
-            "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
-        )
-
-    if (JavaVersion.current().isCompatibleWith(JavaVersion.VERSION_13)) {
-        jvmArgs("-XX:+AllowRedefinitionToAddDeleteMethods")
-    }
-
-    systemProperty("calcite.bindable.cache.maxSize", System.getProperty("calcite.bindable.cache.maxSize") ?: "1000")
+    api(platform(libs.spring.boot.bom))
+    api(project(":codec"))
+    api(libs.reactor)
+    api(libs.jackson.kotlin)
+    implementation(libs.slf4j)
+    testFixturesApi(platform(libs.spring.boot.bom))
+    testFixturesApi(testFixtures(project(":codec")))
+    testFixturesApi(libs.junit)
+    testRuntimeOnly(libs.junit.launcher)
 }

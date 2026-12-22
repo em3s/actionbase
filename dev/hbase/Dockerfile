@@ -2,7 +2,7 @@
 FROM eclipse-temurin:21-jdk-jammy AS builder
 
 # HBase version
-ENV HBASE_VERSION=2.5.13
+ENV HBASE_VERSION=2.5.16
 
 # Download and prepare HBase
 RUN apt-get update && \
@@ -23,11 +23,11 @@ RUN apt-get update && \
 FROM eclipse-temurin:21-jre-jammy
 
 LABEL maintainer="Actionbase Developers"
-LABEL version="2.5.13"
+LABEL version="2.5.16"
 LABEL description="HBase Standalone for Development"
 
 # Environment variables
-ENV HBASE_VERSION=2.5.13 \
+ENV HBASE_VERSION=2.5.16 \
     HBASE_HOME=/opt/hbase \
     PATH=/opt/hbase/bin:$PATH \
     JAVA_HOME=/opt/java/openjdk
