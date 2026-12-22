@@ -38,6 +38,8 @@ curl "$API/shop/collections/likes/edges/count?target=phone"          # how many 
 
 More in the [Quick Start](https://kakao.github.io/actionbase/quick-start/).
 
+Working with a coding agent? Point it at [`AGENTS.md`](https://kakao.github.io/actionbase/AGENTS.md). It helps the agent decide if Actionbase fits, and model the data.
+
 ## What it does
 
 - **Write**: insert, update and delete edges and vertices. The largest `version` wins, so late and repeated writes are safe.

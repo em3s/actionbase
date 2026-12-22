@@ -52,15 +52,16 @@ Reading the code was not enough to find them. It took real storage, real use, an
 
 ## Before and after
 
-|                         | v3                     | v4                                                 |
-| ----------------------- | ---------------------- | -------------------------------------------------- |
-| Server code             | 50,451 lines           | 3,431 lines                                        |
-| Tests                   | 51,758 lines           | 2,200 lines                                        |
-| Needed to run           | HBase, MySQL and Kafka | One storage: HBase, SlateDB or Redis               |
-| Libraries in the server | 162                    | 91 with SlateDB or Redis, 98 with HBase            |
-| Size of the server      | 225 MB                 | 128 MB with SlateDB, 70 with Redis, 153 with HBase |
+|                         | v3                           | v4                                                 |
+| ----------------------- | ---------------------------- | -------------------------------------------------- |
+| Server code             | 50,451 lines                 | 3,441 lines                                        |
+| Whole repository        | 154,249 lines in 1,389 files | 29,247 lines in 251 files                          |
+| Tests                   | 51,758 lines                 | 2,210 lines                                        |
+| Needed to run           | HBase, MySQL and Kafka       | One storage: HBase, SlateDB or Redis               |
+| Libraries in the server | 162                          | 91 with SlateDB or Redis, 98 with HBase            |
+| Size of the server      | 225 MB                       | 128 MB with SlateDB, 70 with Redis, 153 with HBase |
 
-Lines are counted in the server modules, with their storage and log modules, and without the CLI and the website. Part of the difference is features we removed: aggregations, queries of several steps, and admin APIs. [Migrate to v4](/operations/migrate-to-v4/) lists them. v4 has not yet carried the production traffic that v3 has.
+Lines are counted in the server modules, with their storage and log modules, and without the CLI and the website. The last step was to move data from v3 to v4 and back: 186 reads gave the same answers on both. Part of the difference is features we removed: aggregations, queries of several steps, and admin APIs. [Migrate to v4](/operations/migrate-to-v4/) lists them. v4 has not yet carried the production traffic that v3 has.
 
 ## What we learned
 
