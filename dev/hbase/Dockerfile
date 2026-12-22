@@ -58,6 +58,7 @@ COPY <<'EOF' /start-hbase.sh
 #!/bin/bash
 set -e
 
+mkdir -p /opt/hbase/logs
 exec > /opt/hbase/logs/startup.log 2>&1
 
 # Disable SVE warning (ARM architecture issue)
