@@ -1,4 +1,4 @@
-- name: 좋아요는 색인과 개수까지 이어진다
+- name: likes continue with their indexes and counts
   given:
     definition: {"post": "collections", "body": {"collection": "likes", "schema": {"type": "edge", "source": {"type": "string"}, "target": {"type": "string"}, "properties": [{"name": "price", "type": "long", "nullable": true}, {"name": "memo", "type": "string", "nullable": true}, {"name": "createdAt", "type": "long", "nullable": false}], "direction": "both", "indexes": [{"name": "recent", "fields": [{"name": "createdAt", "order": "desc"}]}, {"name": "cheap", "fields": [{"name": "price", "order": "asc"}, {"name": "createdAt", "order": "desc"}]}]}}}
     rows:
@@ -63,7 +63,7 @@
     - {"edges": [{"version": 400, "source": "alice", "target": "book", "properties": {"price": 6, "memo": null, "createdAt": 400}}, {"version": 130, "source": "alice", "target": "cup", "properties": {"price": null, "memo": "한글", "createdAt": 130}}, {"version": 300, "source": "alice", "target": "phone", "properties": {"price": 1, "memo": null, "createdAt": 100}}]}
     - {"counts": [{"node": "alice", "count": 3}]}
 
-- name: 색인이 없는 팔로우도 개수가 이어진다
+- name: follows without an index continue with their counts
   given:
     definition: {"post": "collections", "body": {"collection": "follows", "schema": {"type": "edge", "source": {"type": "long"}, "target": {"type": "long"}, "properties": [], "direction": "out", "indexes": []}}}
     rows:
@@ -89,7 +89,7 @@
     - {"edges": [{"version": 5, "source": 1, "target": 3, "properties": {}}]}
     - {"counts": [{"node": 1, "count": 1}]}
 
-- name: 모든 자료형을 읽는다
+- name: every property type is read
   given:
     definition: {"post": "collections", "body": {"collection": "types", "schema": {"type": "edge", "source": {"type": "long"}, "target": {"type": "string"}, "properties": [{"name": "p_boolean", "type": "boolean", "nullable": true}, {"name": "p_byte", "type": "byte", "nullable": true}, {"name": "p_short", "type": "short", "nullable": true}, {"name": "p_int", "type": "int", "nullable": true}, {"name": "p_long", "type": "long", "nullable": true}, {"name": "p_float", "type": "float", "nullable": true}, {"name": "p_double", "type": "double", "nullable": true}, {"name": "p_string", "type": "string", "nullable": true}, {"name": "p_object", "type": "object", "nullable": true}], "direction": "in", "indexes": [{"name": "up", "fields": [{"name": "p_boolean", "order": "asc"}, {"name": "p_byte", "order": "asc"}, {"name": "p_short", "order": "asc"}, {"name": "p_int", "order": "asc"}, {"name": "p_long", "order": "asc"}, {"name": "p_float", "order": "asc"}, {"name": "p_double", "order": "asc"}, {"name": "p_string", "order": "asc"}]}, {"name": "down", "fields": [{"name": "p_boolean", "order": "desc"}, {"name": "p_byte", "order": "desc"}, {"name": "p_short", "order": "desc"}, {"name": "p_int", "order": "desc"}, {"name": "p_long", "order": "desc"}, {"name": "p_float", "order": "desc"}, {"name": "p_double", "order": "desc"}, {"name": "p_string", "order": "desc"}]}]}}}
     rows:
@@ -114,7 +114,7 @@
     - {"edges": [{"version": 1, "source": 7, "target": "full", "properties": {"p_boolean": true, "p_byte": -1, "p_short": 300, "p_int": -70000, "p_long": 1099511627776, "p_float": 1.5, "p_double": -2.25, "p_string": "a\"b", "p_object": {"k": [1, "two", null]}}}]}
     - {"edges": [{"version": 3, "source": -7, "target": "zero", "properties": {"p_boolean": false, "p_byte": 0, "p_short": 0, "p_int": 0, "p_long": 0, "p_float": 0.0, "p_double": 0.0, "p_string": "", "p_object": {}}}]}
 
-- name: 주문은 id로 구분된 채 이어진다
+- name: orders continue under their own ids
   given:
     definition: {"post": "collections", "body": {"collection": "orders", "schema": {"type": "multiEdge", "id": {"type": "long"}, "source": {"type": "string"}, "target": {"type": "string"}, "properties": [{"name": "amount", "type": "long", "nullable": true}, {"name": "paidAt", "type": "long", "nullable": false}], "direction": "both", "indexes": [{"name": "paid", "fields": [{"name": "paidAt", "order": "desc"}]}]}}}
     rows:
@@ -146,7 +146,7 @@
     - {"counts": [{"node": "phone", "count": 1}, {"node": "book", "count": 1}]}
     - {"counts": [{"node": "alice", "count": 1}, {"node": "bob", "count": 1}]}
 
-- name: 본 기록은 뒤에 이어 붙고 색인으로 지워진다
+- name: views are appended and deleted by index range
   given:
     definition: {"post": "collections", "body": {"collection": "views", "schema": {"type": "immutableEdge", "source": {"type": "string"}, "target": {"type": "string"}, "properties": [{"name": "at", "type": "long", "nullable": false}, {"name": "memo", "type": "string", "nullable": true}], "direction": "out", "indexes": [{"name": "at", "fields": [{"name": "at", "order": "asc"}]}]}}}
     rows:
@@ -165,7 +165,7 @@
     - {"deleted": 2}
     - {"edges": [{"version": 120, "source": "alice", "target": "book", "properties": {"at": 120, "memo": null}}, {"version": 300, "source": "alice", "target": "cup", "properties": {"at": 300, "memo": null}}]}
 
-- name: 사용자는 지운 뒤에도 다시 만들 수 있다
+- name: a deleted user can be created again
   given:
     definition: {"post": "collections", "body": {"collection": "users", "schema": {"type": "vertex", "id": {"type": "string"}, "properties": [{"name": "name", "type": "string", "nullable": false}, {"name": "age", "type": "int", "nullable": true}]}}}
     rows:
@@ -180,7 +180,7 @@
     - {"results": [{"status": "updated", "id": "alice"}, {"status": "created", "id": "bob"}]}
     - {"vertices": [{"version": 300, "id": "alice", "properties": {"name": "Alice", "age": 32}}, {"version": 300, "id": "bob", "properties": {"name": "Bob", "age": null}}]}
 
-- name: 쌓여 있던 메시지를 읽고 commit한다
+- name: waiting messages are polled and committed
   given:
     definition: {"post": "queues", "body": {"queue": "mails", "partitions": 4}}
     rows:
@@ -202,7 +202,7 @@
     - {"deleted": 1}
     - {"messages": [{"id": "01MAF075BJXKJD93TACYRG2TXV", "seq": 2, "value": {"body": "world"}}]}
 
-- name: v2의 HASH는 색인 없는 edge로 이어진다
+- name: a v2 HASH label continues as an edge without an index
   given:
     definition: {"post": "collections", "body": {"collection": "v2_hash", "schema": {"type": "edge", "source": {"type": "string"}, "target": {"type": "string"}, "properties": [{"name": "at", "type": "long", "nullable": false}], "direction": "out", "indexes": []}}}
     rows:
@@ -220,7 +220,7 @@
     - {"results": [{"status": "created", "source": "alice", "target": "book"}]}
     - {"counts": [{"node": "alice", "count": 2}]}
 
-- name: v2의 INDEXED는 색인 있는 edge로 이어진다
+- name: a v2 INDEXED label continues as an edge with an index
   given:
     definition: {"post": "collections", "body": {"collection": "v2_indexed", "schema": {"type": "edge", "source": {"type": "string"}, "target": {"type": "string"}, "properties": [{"name": "at", "type": "long", "nullable": false}], "direction": "both", "indexes": [{"name": "at_desc", "fields": [{"name": "at", "order": "desc"}]}]}}}
     rows:

@@ -11,13 +11,13 @@ import org.junit.jupiter.api.assertThrows
 
 val options =
     mapOf(
-        "hbase.zookeeper.quorum" to (System.getenv("HBASE_ZOOKEEPER_QUORUM") ?: "localhost"),
+        "hbase.zookeeper.quorum" to (System.getenv("HBASE_ZOOKEEPER_QUORUM") ?: "127.0.0.1"),
         "compression" to "GZ",
     )
 
 class HBaseStorageTest : StorageContract(HBaseStorageProvider().open(options)) {
     @Test
-    fun `이미 있는 테이블은 새로 만들 수 없는 설정이어도 그대로 쓴다`() {
+    fun `an existing table is used as it is`() {
         val name = "contract.kept${System.nanoTime()}"
 
         HBaseStorage(options).use { it.create(name).block() }
@@ -27,7 +27,7 @@ class HBaseStorageTest : StorageContract(HBaseStorageProvider().open(options)) {
     }
 
     @Test
-    fun `묶음에서 하나라도 실패하면 쓰기가 실패한다`() {
+    fun `a write fails when any part of its batch fails`() {
         val name = "contract.batch${System.nanoTime()}"
         val key = "likes".toByteArray()
 

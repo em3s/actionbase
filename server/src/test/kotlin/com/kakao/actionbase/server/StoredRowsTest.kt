@@ -25,7 +25,7 @@ import java.util.HexFormat
         "actionbase.storage.type=hbase",
         "actionbase.storage.system-table=contract.system_\${random.uuid}",
         "actionbase.storage.options.compression=GZ",
-        "actionbase.storage.options.hbase.zookeeper.quorum=\${HBASE_ZOOKEEPER_QUORUM:localhost}",
+        "actionbase.storage.options.hbase.zookeeper.quorum=\${HBASE_ZOOKEEPER_QUORUM:127.0.0.1}",
     ],
 )
 @AutoConfigureWebTestClient(timeout = "30s")
@@ -39,7 +39,7 @@ class StoredRowsTest(
 
     @ObjectSourceParameterizedTest
     @ObjectSource(file = "v3-rows.yaml")
-    fun `v3가 HBase에 남긴 행을 그대로 읽고 이어 쓴다`(
+    fun `rows v3 left in HBase are read and continued`(
         given: Stored,
         `when`: List<Call>,
         then: List<JsonNode>,

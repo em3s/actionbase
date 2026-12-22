@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test
 
 class HBaseLogTest {
     @Test
-    fun `같은 key의 기록은 남긴 순서대로 읽힌다`() {
+    fun `records of one key are read in the order they were appended`() {
         val name = "contract.log${System.nanoTime()}"
         val versions = (1L..500L).toList()
 
