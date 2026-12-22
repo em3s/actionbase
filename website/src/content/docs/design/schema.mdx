@@ -5,176 +5,55 @@ sidebar:
   order: 2
 ---
 
-import { Aside } from '@astrojs/starlight/components';
+Before you store data, say what it looks like. The [Metadata API](/api-references/metadata/) has every field, with examples.
 
-Schema defines the structure of interaction data. Before storing data, define how edges are structured, what properties they have, and how they can be queried.
+A **database** holds **collections** of edges or vertices, **aliases** for them, and [queues](/design/queue/). Each collection has one schema.
 
-See [Core Concepts](/design/concepts/) for background.
+## Pick a type
 
-## Schema Hierarchy
+| Type            | Key                   | Good for                 | Get | Count | Scan |
+| --------------- | --------------------- | ------------------------ | --- | ----- | ---- |
+| `edge`          | `source` and `target` | Likes, follows, wishes   | Yes | Yes   | Yes  |
+| `multiEdge`     | `id`                  | Orders, gifts            | Yes | Yes   | Yes  |
+| `immutableEdge` | None                  | View history, event logs | No  | No    | Yes  |
+| `vertex`        | `id`                  | Profiles, products       | Yes | No    | No   |
 
-<Aside type="note">
-  Actionbase was open-sourced during the v3 transition. Most docs use v3 terms, but this document
-  uses v2 terms (current Schema API). v3 terms are noted in parentheses. See the last section for
-  full mapping.
-</Aside>
+## Properties
 
-```
-Service (v3: Database)
-├── Label (v3: Table)
-│   ├── Schema (src, tgt, fields)
-│   └── Indices (v3: Indexes)
-└── Alias
-```
+A property has a name and a type. Mark it `"nullable": false` if every insert must have it. Writes with unknown properties or wrong types are refused.
 
-- **Service** groups related Labels and Aliases
-- **Label** defines the schema for edges
-- **Alias** provides an alternative name for a Label
+## Direction
 
-## Service (v3: Database)
+`both` keeps counts and indexes for each end: what alice likes, and who likes the phone. If you only ask from one side, use `out` (from the source) or `in` (from the target). Each write then does less work.
 
-A namespace that contains labels and aliases.
+## Indexes
 
-| Property | Description                            |
-| -------- | -------------------------------------- |
-| name     | Service identifier (e.g., `myservice`) |
-| desc     | Description (v3: comment)              |
-| active   | Whether active                         |
+An index keeps the edges of a node in order. List the fields you select by first, then the ones you sort by.
 
-Example: an e-commerce service might contain labels for `likes`, `recent_views`, and `purchases`.
-
-## Label (v3: Table)
-
-Defines the schema for edges—src, tgt, fields, and indices.
-
-| Property | Description                                               |
-| -------- | --------------------------------------------------------- |
-| name     | Format: `service.label`                                   |
-| desc     | Description (v3: comment)                                 |
-| type     | Label type (INDEXED, HASH, MULTI_EDGE, IMMUTABLE_INDEXED) |
-| schema   | Edge structure (src, tgt, fields)                         |
-| dirType  | Direction type (v3: direction)                            |
-| storage  | Storage URI (e.g., `datastore://<namespace>/<table>`)     |
-| indices  | Indices for querying (v3: indexes)                        |
-| active   | Whether active                                            |
-
-### Schema Definition
-
-- **src** (v3: source): source type (STRING, LONG) — who
-- **tgt** (v3: target): target type (STRING, LONG) — what
-- **fields** (v3: properties): each with name, type, nullable
-
-**Example: Recent Views**
-
-```
-src: user_id (LONG)
-tgt: product_id (LONG)
-fields:
-  - created_at (LONG)
-dirType: BOTH
+```json
+{ "name": "by_color", "fields": [{ "name": "color" }, { "name": "created_at", "order": "desc" }] }
 ```
 
-**Example: Reactions**
+This index answers "the red things alice liked, newest first". A scan always names its index. Each index adds one row per edge and direction, so keep only those you read.
 
-```
-src: user_id (LONG)
-tgt: product_id (LONG)
-fields:
-  - created_at (LONG)
-  - reaction_type (STRING)
-dirType: BOTH
-```
+A new index has only the edges written after it was added.
 
-### Index Definition
+## Immutable edges
 
-Indices enable efficient querying. Each index has a name and a list of fields with sort order.
+An immutable edge records a fact, so there is no state to keep. A write appends one index row, without a read or a lock.
 
-```
-indices:
-  - name: by_created_at
-    fields: [created_at DESC]
-  - name: by_type_and_time
-    fields: [reaction_type ASC, created_at DESC]
-```
+- It has exactly one index and one direction, so one scan finds every row.
+- Writing the same edge with another index value adds a second row.
+- It can be deleted row by row, or as a [range](/api-references/mutation/#delete-a-range).
+- It writes to the WAL but not to the CDC.
 
-Indices are pre-computed at write time. See [Query](/design/query/).
+A [queue](/design/queue/) is made of immutable edges.
 
-### Immutable Edge Tables (type: IMMUTABLE_INDEXED, v3: IMMUTABLE_EDGE)
+## Aliases
 
-An append-only variant of the indexed label. A regular edge tracks mutable state (a like can be un-liked); an immutable edge records facts that never change, such as an event log or a message queue. Only index rows are persisted: there is no state row, no count records, and no caches. The index rows are the record.
+Give your app an alias instead of the collection's name. You can later point the alias at a new collection without a change in the app.
 
-| Property  | Constraint                                      |
-| --------- | ----------------------------------------------- |
-| indices   | At most one index                               |
-| dirType   | Single direction (OUT or IN) — BOTH is rejected |
-| mutations | INSERT only — UPDATE and DELETE are rejected    |
+## Next steps
 
-These constraints ensure every persisted row is reachable by a single index scan, so deleting the scanned rows is a complete delete. That is what makes eviction (scan-delete) safe.
-
-Behavioral differences from a regular indexed label:
-
-| Operation       | Behavior                                                                                                   |
-| --------------- | ---------------------------------------------------------------------------------------------------------- |
-| Point get       | Rejected; read with an index scan                                                                          |
-| Count / `total` | Not supported; no count records are written                                                                |
-| CDC             | Not emitted; the log itself is the change history                                                          |
-| Eviction        | [Scan-delete](/api-references/mutation/#5-scan-delete-immutable-edge-tables) removes a scanned index range |
-
-**Example: Event Log**
-
-```
-src: partition (LONG)
-tgt: event_id (STRING)
-fields:
-  - seq (LONG)
-  - payload (STRING)
-dirType: OUT
-indices:
-  - name: seq_asc
-    fields: [seq ASC]
-```
-
-Immutable edge tables back the [queue/v1 API](/design/queue/).
-
-## Alias
-
-An alternative name for a label.
-
-| Property | Description               |
-| -------- | ------------------------- |
-| name     | Format: `service.alias`   |
-| desc     | Description (v3: comment) |
-| target   | The label it points to    |
-| active   | Whether active            |
-
-Useful for gradual migrations or domain-specific naming.
-
-## Naming Conventions
-
-| Type    | Format            | Example             |
-| ------- | ----------------- | ------------------- |
-| Service | Simple identifier | `myservice`         |
-| Label   | `service.label`   | `myservice.likes`   |
-| Alias   | `service.alias`   | `myservice.friends` |
-
-## Schema Versions
-
-v2 and v3 map almost 1:1.
-
-| v2 (Current) | v3 (Future) |
-| ------------ | ----------- |
-| service      | database    |
-| label        | table       |
-| src          | source      |
-| tgt          | target      |
-| ts           | version     |
-| fields       | properties  |
-| dirType      | direction   |
-| indices      | indexes     |
-| desc         | comment     |
-
-## Next Steps
-
-- [Mutation](/design/mutation/): Write data
-- [Query](/design/query/): Query data
-- [Metadata API](/api-references/metadata/): API reference
+- [Mutation](/design/mutation/): write data
+- [Query](/design/query/): read data

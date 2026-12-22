@@ -22,7 +22,14 @@ data class Condition(
     }
 }
 
-fun Schema.conditions(text: String?): List<Condition> =
+fun Schema.ranges(text: String?): List<Condition> = conditions(text, ::typeInIndex)
+
+fun Schema.filters(text: String?): List<Condition> = conditions(text, ::typeOf)
+
+private fun conditions(
+    text: String?,
+    typeOf: (String) -> Type,
+): List<Condition> =
     text
         .orEmpty()
         .split(";")
@@ -31,7 +38,7 @@ fun Schema.conditions(text: String?): List<Condition> =
             val parts = condition.split(":", limit = 3)
             require(parts.size == 3) { "A condition looks like field:op:value, got '$condition'" }
             val (field, operator, value) = parts
-            Condition(field, comparison(operator), values(field, comparison(operator), value))
+            Condition(field, comparison(operator), values(field, typeOf(field), comparison(operator), value))
         }
 
 class KeyRange(
@@ -78,8 +85,9 @@ object ByteOrder : Comparator<ByteArray> {
             ?: a.size.compareTo(b.size)
 }
 
-private fun Schema.values(
+private fun values(
     field: String,
+    type: Type,
     comparison: Comparison,
     text: String,
 ): List<Any> =
@@ -87,7 +95,7 @@ private fun Schema.values(
         Comparison.IN -> text.split(",")
         Comparison.BT -> text.split(",").also { require(it.size == 2) { "bt needs two values, got '$text'" } }
         else -> listOf(text)
-    }.map { typeOf(field).cast(field, it) }
+    }.map { type.cast(field, it) }
 
 private fun comparison(name: String): Comparison =
     requireNotNull(Comparison.values().find { it.name.equals(name, ignoreCase = true) }) { "Unknown operator '$name'" }

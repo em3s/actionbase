@@ -1,17 +1,51 @@
 ---
-title: HBase Configuration
-description: HBase setup and configuration guide for Actionbase
+title: HBase
+description: Running Actionbase on HBase
 sidebar:
-  order: 2
-  attrs:
-    class: sidebar-wip
+  order: 3
 ---
 
-import { Aside } from '@astrojs/starlight/components';
+Use the `actionbase:<version>-hbase` image. It is the only one with the HBase and Hadoop libraries.
 
-<Aside type="note">This guide is being prepared.</Aside>
+## Connect
 
-Actionbase uses HBase as its primary storage backend. This documentation will include setup instructions, configuration options, and operational best practices.
+Give the client settings you would put in `hbase-site.xml` as options. Names start with `hbase.` or `hadoop.`.
 
-- To try Actionbase, see [Quick Start](/quick-start/)
-- To contribute, see [Development Setup](https://github.com/kakao/actionbase/blob/main/CONTRIBUTING.md#development-setup)
+```yaml
+actionbase:
+  storage:
+    type: hbase
+    options:
+      hbase.zookeeper.quorum: zk1.example.com,zk2.example.com
+      hbase.zookeeper.property.clientPort: 2181
+```
+
+Four more options are for clusters that use Kerberos, and one sets how new tables are compressed.
+
+| Option           | Meaning                                                    |
+| ---------------- | ---------------------------------------------------------- |
+| `principal`      | The account of the server. Setting it turns Kerberos on    |
+| `keytabPath`     | The path of its keytab file                                |
+| `kerberos.realm` | The realm of the HBase servers                             |
+| `krb5ConfPath`   | The path of `krb5.conf`, if it is not in the usual place   |
+| `compression`    | `LZ4` (default), `SNAPPY`, `NONE` or another HBase setting |
+
+## Tables
+
+| Table               | Holds                                              |
+| ------------------- | -------------------------------------------------- |
+| `actionbase.system` | Definitions                                        |
+| `actionbase.data`   | Data of collections and queues without a `storage` |
+| Your own            | Data of those that name one, such as `shop.likes`  |
+
+The part before the first dot is the HBase namespace. When you start a server or create a collection, missing namespaces and tables are created. Existing tables are used as they are, and their settings are not changed. If the server's account may not create tables, create them first.
+
+Many collections can share a table. Each row key starts with a hash, so rows spread evenly over regions. Use a separate table when a collection needs its own settings or grows very large.
+
+## Many servers
+
+Servers keep no data of their own, so you can add and remove them freely. Locks are rows in HBase and work across servers. A new definition reaches every server within `actionbase.refresh-every` (1 minute).
+
+## Failures
+
+HBase changes one row at a time. If a write fails halfway, its result is `error`. Send it again with the same `version`. To find rows that no longer agree, compare state with indexes and counts from a snapshot, as told in [HBase Consistency](/stories/how-we-survived/hbase-consistency/).

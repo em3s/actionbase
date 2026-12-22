@@ -5,117 +5,56 @@ sidebar:
   order: 1
 ---
 
-Actionbase is a database for serving user interactions—not a general-purpose graph database.
+Actionbase serves user interactions. It rests on two ideas:
 
-## Design Goals
+- **Do the work when writing.** Counts and indexes are ready before anyone reads.
+- **Build on proven storage.** HBase, SlateDB or Redis keep the data. Actionbase is not a storage engine.
 
-- **Write-Time Optimization** — Pre-compute read structures at write time. Reads become simple lookups.
-- **Leverage Proven Storage** — Build on HBase for durability and scale. Don't reinvent storage.
+## Interactions are edges
 
-## Interaction Axes
-
-Every interaction is expressed in the same model — **who** did **what** to which **target** (_source → action → target_). The combination of source and target yields three axes:
-
-- **User–User (U2U)** — follow/unfollow, follower/following counts, timeline scans
-- **User–Item (U2I)** — likes/bookmarks, view history, bidirectional counters
-- **Item–Item (I2I)** — related products, similar-content graphs, and other precomputed item-to-item relations
-
-They look different on the surface, but share the same structure: real-time access with predictable query patterns.
-
-## Property Graph Model
-
-Actionbase models interactions as edges:
-
-- **Source**: who or what acts (e.g., user_id, product_id)
-- **Target**: what is acted on (e.g., product_id, content_id, user_id)
-- **Properties**: schema-defined attributes (e.g., `created_at`, `reaction_type`)
+An edge says **who** (`source`) did something to **what** (`target`). The collection says what was done.
 
 ```
-User --[likes]--> Product (edge)
-  ├─ source: "user123"
-  ├─ target: "product456"
-  └─ properties: {
-      created_at: 1234567890,
-      reaction_type: "heart"
-    }
-
-User --[follows]--> User (edge)
-  ├─ source: "user123"
-  ├─ target: "user789"
-  └─ properties: {
-      created_at: 1234567891
-    }
-
-Product --[related]--> Product (edge)
-  ├─ source: "product456"
-  ├─ target: "product789"
-  └─ properties: {
-      score: 0.87
-    }
+alice --- likes ----> phone    {created_at: 100}
+alice --- follows --> bob
+phone --- related --> case     {score: 0.87}
 ```
 
-See [Schema](/design/schema/) for defining your edges.
+Follows, likes and related items look different, but they are stored and read the same way. A **vertex** stores a thing on its own, such as a member's profile. See [Schema](/design/schema/).
 
-## State and Event Model
+## State and events
 
-Actionbase uses a state-based mutation model:
+A write is an **event**: "alice liked the phone at 100". The database keeps the **state**: "alice likes the phone". Each event carries a `version`, normally the time it happened, and the largest version wins. So the state comes out right even if events arrive late or twice. See [Mutation](/design/mutation/).
 
-- **State**: current state (e.g., "user liked product")
-- **Event**: input that transitions state (e.g., "user clicked like")
+## Three reads
 
-When an interaction occurs:
+| Read      | Question                           | Prepared by the write as |
+| --------- | ---------------------------------- | ------------------------ |
+| **Get**   | Does alice like the phone?         | State                    |
+| **Count** | How many people like the phone?    | Count                    |
+| **Scan**  | What did alice like most recently? | Index                    |
 
-1. Read current state
-2. Apply state transition
-3. Store new state
+A read touches only the rows it asks for, however much data there is. See [Query](/design/query/).
 
-Clients attach timestamps to events. Even if events arrive out of order, Actionbase computes the correct final state.
+## Parts of a server
 
-See [Mutation](/design/mutation/) for details.
-
-## Write-Time Optimization
-
-When an edge is written, Actionbase pre-computes:
-
-1. **State** — current relationship between source and target
-2. **Index** — ordered structures based on properties (e.g., `created_at DESC`)
-3. **Count** — counters (e.g., number of likes per item)
-
-Reads use simple GET, COUNT, SCAN operations without query-time computation.
-
-See [Mutation](/design/mutation/) for how these are created. See [Query](/design/query/) for how to access them.
-
-## Data Flow
-
-### Write Path
-
-```
-Client → Server → Engine → WAL → Storage → CDC
+```mermaid
+flowchart LR
+  App[Your app] --> Control[Control plane]
+  App --> Data[Data plane]
+  Control -->|definitions| Storage[(Storage)]
+  Storage -->|read every minute| Catalog[Definitions in memory]
+  Catalog --> Data
+  Data -->|edges, vertices, messages| Storage
+  Data -.->|optional| Logs[(WAL and CDC)]
 ```
 
-1. Write to WAL for durability
-2. Acquire lock
-3. Read current state
-4. Apply state transition
-5. Compute indexes and counters
-6. Write to storage
-7. Emit CDC for downstream systems
+- The **control plane** changes definitions: databases, collections, aliases and queues.
+- The **data plane** reads and writes data. It uses a copy of the definitions in memory, so it keeps working if they cannot be read for a while.
 
-See [Mutation](/design/mutation/).
+One process does both by default. With HBase or Redis you can split them with `actionbase.role`: `all`, `data` or `control`.
 
-### Read Path
+## Next steps
 
-```
-Client → Server → Engine → Storage → Response
-```
-
-- **COUNT** → EdgeCounter
-- **GET** → EdgeState
-- **SCAN** → EdgeIndex
-
-See [Query](/design/query/).
-
-## Next Steps
-
-- [Schema](/design/schema/): Define edge structure
-- [Guides](/guides/build-your-social-media-app/): Hands-on tutorial
+- [Schema](/design/schema/): define your data
+- [Quick Start](/quick-start/): try it

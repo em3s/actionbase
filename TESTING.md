@@ -1,89 +1,66 @@
 # Testing
 
-Actionbase is codifying its test conventions gradually. At this stage we
-commit to one rule; more patterns will be added later.
+We write few tests. Each one keeps one rule that must not break. If an end-to-end test already shows a rule, do not add a unit test for it.
 
-## Data-Driven Test (`@ObjectSource`)
+## Given, when, then
 
-If your test is a table of input and expected output — input on the left,
-expected on the right — use `@ObjectSource` with YAML. Each case is *data*,
-not code: intent is readable from the YAML alone, and adding a case is a
-data edit. Do not use `@CsvSource` or `@ValueSource`.
-
-Good fits: parsers, validators, mappers, serializers — anywhere the test
-body reduces to "compute `actual` from `input`, assert against `expected`".
-
-```kotlin
-import com.kakao.actionbase.test.documentations.params.ObjectSource
-import com.kakao.actionbase.test.documentations.params.ObjectSourceParameterizedTest
-
-@ObjectSourceParameterizedTest
-@ObjectSource(
-    """
-    - uri: datastore://my_namespace/my_table
-      namespace: my_namespace
-      table: my_table
-    - uri: datastore:///my_table
-      namespace: ""
-      table: my_table
-    - uri: datastore://ns/t
-      namespace: ns
-      table: t
-    """,
-)
-fun `valid URI`(uri: String, namespace: String, table: String) {
-    val (ns, tbl) = DatastoreUri.parse(uri)
-    assertEquals(namespace, ns)
-    assertEquals(table, tbl)
-}
-```
-
-- YAML fields map to method parameters by name (Jackson binds them). Each
-  case becomes its own JUnit invocation, so a failure points at one offending
-  case.
-- Infrastructure lives in `core/src/testFixtures/kotlin/com/kakao/actionbase/test/documentations/params/`.
-- Escape hatch: `@ParameterizedTest` + `@MethodSource` — only when cases must
-  be generated at runtime.
-- See `DatastoreUriTest`, `V3NameValidatorTest`, `ObjectSourceTest` for more
-  patterns (shared fields, nested cases, JSON block scalars).
-
-### Dense matrices (`@TableSource`)
-
-When a test is a table of primitive values with many columns (state
-transitions, combinatorial matrices), the repeated YAML keys of
-`@ObjectSource` hurt density. Use `@TableSource` instead — `columns` declares
-parameter names once, `rows` carries one test case per list:
+Cases are data. Write them in YAML with `@ObjectSource`, so that a reader understands the rule from the YAML alone.
 
 ```kotlin
 @ObjectSourceParameterizedTest
-@TableSource("""
-    columns: [from, event, expected]
-    rows:
-      - [IDLE,    START, RUNNING]
-      - [RUNNING, STOP,  IDLE]
-""")
-fun `transition`(from: State, event: Event, expected: State) { ... }
+@ObjectSource(file = "storage-contract.yaml")
+fun `모든 저장소는 같은 연산에 같은 답을 낸다`(
+    given: List<Step>,
+    `when`: Step,
+    then: Any,
+) { ... }
 ```
 
-Still pure YAML. Same runner (`@ObjectSourceParameterizedTest`) and same
-name-based parameter binding. Use `~` for null entries. For nested or
-heterogeneous cases, prefer `@ObjectSource`.
+```yaml
+- name: 이미 있으면 새로 넣지 않는다
+  given: [{ putIfAbsent: { lock: alice } }]
+  when: { putIfAbsent: { lock: bob } }
+  then: false
+```
 
-## Other tests
+- `name` says the rule in one Korean sentence. The name of the function says what its rules have in common.
+- `given`, `when` and `then` become the parameters with the same names.
+- One case shows one rule. Leave out fields that do not matter.
+- Write the expected value as it is. Do not compute it.
+- Tell the same story as the documentation: alice likes a phone. No `foo`, no `test1`.
+- No mocks. Use the memory storage, or a real one.
+- Put short cases in the annotation, and long ones in a file under `src/test/resources`.
 
-Write whatever is clearest for the case at hand.
+`ObjectSource` is in the test fixtures of `codec`.
 
-## Naming and assertions
+## What we test
 
-- Class: `XxxTest`.
-- Method: backtick sentence — `` `should do X when Y` ``.
-- Kotlin: `kotlin.test.*`. Java: `org.junit.jupiter.api.Assertions.*`.
+| Test                          | Rule                                                      |
+| ----------------------------- | --------------------------------------------------------- |
+| `StoredRowsTest` in `codec`   | Stored bytes never change                                 |
+| `StorageContract` in `engine` | Every storage gives the same answer to the same operation |
+| `ScenarioTest` in `server`    | The API behaves as promised, also when a request is wrong |
+| `DocumentTest` in `server`    | The documentation is true                                 |
+
+A new storage extends `StorageContract` and runs it against the real thing.
+
+## Documentation is a test
+
+`DocumentTest` runs the examples of the Quick Start and the [API References](website/src/content/docs/api-references) from top to bottom. An example is a `bash` block that starts with `curl`, followed by an `http` block with the status and the whole body. Only times and ULIDs may differ.
+
+It also compares the endpoints of the server with the tables in the documentation. So a new endpoint needs a row in a table.
 
 ## Running
 
 ```bash
 ./gradlew test
-./gradlew :engine:test --tests '*MutationServiceTest'
+./gradlew :server:test --tests '*DocumentTest'
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the broader workflow.
+The server tests use the memory storage. To use another one, start from an empty storage and pass its settings:
+
+```bash
+./gradlew :server:test --tests '*DocumentTest' -Pstorage=slatedb \
+  -Dactionbase.storage.type=slatedb \
+  -Dactionbase.storage.options.url=file:///tmp/actionbase-test
+```
