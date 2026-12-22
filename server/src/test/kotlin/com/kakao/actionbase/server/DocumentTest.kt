@@ -21,52 +21,57 @@ class DocumentTest(
 ) {
     @TestFactory
     fun `문서의 예제는 적힌 대로 동작한다`(): List<DynamicTest> =
-        pages.flatMap(EXAMPLE::findAll).map { it.destructured }.map { (request, status, body) ->
-            dynamicTest(request) { assertEquals(Reply(status, body), run(request)) }
-        }
+        pages
+            .flatMap { EXAMPLE.findAll(it) }
+            .map { example ->
+                val (request, status, body) = example.destructured
+                dynamicTest(request) { assertEquals(Reply(status, body), run(request)) }
+            }
 
     @Test
-    fun `문서와 서버의 경로 목록이 같다`() = assertEquals(served().joinToString("\n"), documented().joinToString("\n"))
+    fun `문서와 서버의 경로 목록이 같다`() {
+        val documented = pages.flatMap { ENDPOINT.findAll(it) }.map { it.groupValues[1] }
+        val served =
+            requestMappingHandlerMapping.handlerMethods.keys
+                .flatMap { route -> route.patternsCondition.patterns.map { "${route.methodsCondition.methods.single()} $it" } }
+                .filter { "/v4/" in it }
+                .flatMap { route ->
+                    val kinds = KINDS.find(route)
+                    if (kinds == null) listOf(route) else kinds.groupValues[1].split("|").map { route.replace(kinds.value, it) }
+                }
+        assertEquals(served.sortedLines(), documented.sortedLines())
+    }
 
-    private fun run(request: String): Reply =
-        request
-            .replaceFirst("curl", "curl -qsw '\\n%{http_code}'")
-            .replace("localhost:8080", "localhost:$port")
-            .let { ProcessBuilder("bash", "-c", it).start() }
-            .inputReader()
-            .readText()
-            .let { Reply(it.substringAfterLast("\n"), it.substringBeforeLast("\n")) }
+    private fun run(request: String): Reply {
+        val command = request.replaceFirst("curl", "curl -qsw '\\n%{http_code}'").replace("localhost:8080", "localhost:$port")
+        val output = ProcessBuilder("bash", "-c", command).start().inputReader().readText()
+        return Reply(output.substringAfterLast("\n"), output.substringBeforeLast("\n"))
+    }
 
-    private fun documented(): List<String> = pages.flatMap(ENDPOINT::findAll).map { it.groupValues[1].unnamed() }.sorted()
-
-    private fun served(): List<String> =
-        requestMappingHandlerMapping.handlerMethods.keys
-            .flatMap { route ->
-                route.methodsCondition.methods.flatMap { method -> route.patternsCondition.patterns.map { "$method $it" } }
-            }.flatMap(::choices)
-            .filter { "/v4/" in it }
-            .map { it.unnamed() }
-            .sorted()
-
-    private fun choices(route: String): List<String> =
-        CHOICE.find(route)?.let { found -> found.groupValues[1].split("|").map { route.replace(found.value, it) } } ?: listOf(route)
-
-    private fun String.unnamed(): String = replace(Regex("\\{\\w+}"), "{}")
+    private fun List<String>.sortedLines(): String = map { it.replace(VARIABLE, "{}") }.sorted().joinToString("\n")
 
     private data class Reply(
         val status: String,
         val body: JsonNode,
     ) {
-        constructor(status: String, text: String) : this(status, yaml.readTree(text.replace(CHANGING, "0")))
+        constructor(status: String, body: String) : this(status, yaml.readTree(body.replace(TIME_OR_ULID, "0")))
     }
 
     private companion object {
         val EXAMPLE = Regex("```bash\n(curl .*?)\n```\n\n```http\nHTTP/1.1 (\\d+).*?\n(.*?)```", RegexOption.DOT_MATCHES_ALL)
         val ENDPOINT = Regex("^\\| `([A-Z]+ /v4/\\S+)`", RegexOption.MULTILINE)
-        val CHOICE = Regex("\\{\\w+:(.*?)}")
-        val CHANGING = Regex("(?<=(created|updated)At\": ?)\\d+|\\b01[0-9A-Z]{24}\\b")
+        val KINDS = Regex("\\{\\w+:(.*?)}")
+        val VARIABLE = Regex("\\{\\w+}")
+        val TIME_OR_ULID = Regex("(?<=(created|updated)At\": ?)\\d+|\\b01[0-9A-Z]{24}\\b")
+
         val pages =
-            listOf("quick-start", "index", "metadata", "mutation", "query", "queue")
-                .map { File("../website/src/content/docs/${if (it == "quick-start") "" else "api-references/"}$it.mdx").readText() }
+            listOf(
+                "quick-start",
+                "api-references/index",
+                "api-references/metadata",
+                "api-references/mutation",
+                "api-references/query",
+                "api-references/queue",
+            ).map { File("../website/src/content/docs/$it.mdx").readText() }
     }
 }
