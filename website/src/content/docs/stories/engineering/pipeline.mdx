@@ -10,6 +10,8 @@ sidebar:
 
 This story demonstrates the **Integration Pipeline** pattern: how Actionbase satisfies downstream requirements without building them itself.
 
+> **Now in v4:** the WAL and CDC are optional, and can also go to HBase or S2. Immutable edges write no CDC. See [WAL and CDC](/operations/wal-cdc/).
+
 ## The Challenge
 
 Actionbase is optimized for OLTP—fast reads and writes for user-facing interactions. But teams need more:

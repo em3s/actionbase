@@ -20,11 +20,10 @@ data class Settings(
     val storage: Storage,
     val wal: Log = Log(),
     val cdc: Log = Log(),
-    val refreshEvery: Duration = Duration.ofSeconds(10),
+    val refreshEvery: Duration = Duration.ofMinutes(1),
 ) {
     data class Storage(
         val type: String,
-        val defaultTable: String = "actionbase.data",
         val systemTable: String = "actionbase.system",
         val options: Map<String, String> = emptyMap(),
     )
@@ -48,7 +47,6 @@ class Server {
                 storage = storage,
                 wal = openLog(settings.wal.type, settings.wal.options),
                 cdc = openLog(settings.cdc.type, settings.cdc.options),
-                defaultTable = settings.storage.defaultTable,
                 systemTable = settings.storage.systemTable,
                 refreshEvery = settings.refreshEvery,
             )

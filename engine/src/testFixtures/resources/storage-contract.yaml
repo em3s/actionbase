@@ -13,19 +13,24 @@
   when: {get: [phone, book]}
   then: {book: "20"}
 
-- name: 스캔은 키 순서대로 끝 키 앞까지 읽는다
-  given: [{put: {c: "3", a: "1", d: "4", b: "2"}}]
-  when: {scan: {start: a, stop: d}}
-  then: {a: "1", b: "2", c: "3"}
+- name: 쓸 것이 없는 쓰기도 성공한다
+  given: []
+  when: {put: {}}
+  then: written
+
+- name: 앞 네 바이트가 같은 키는 순서대로 끝 키 앞까지 스캔한다
+  given: [{put: {like-c: "3", like-a: "1", like-d: "4", like-b: "2"}}]
+  when: {scan: {start: like-a, stop: like-d}}
+  then: {like-a: "1", like-b: "2", like-c: "3"}
 
 - name: 스캔은 limit만큼만 읽는다
-  given: [{put: {a: "1", b: "2", c: "3"}}]
-  when: {scan: {start: a, stop: z, limit: 2}}
-  then: {a: "1", b: "2"}
+  given: [{put: {like-a: "1", like-b: "2", like-c: "3"}}]
+  when: {scan: {start: like-a, stop: like-z, limit: 2}}
+  then: {like-a: "1", like-b: "2"}
 
 - name: 시작이 끝보다 크거나 같은 스캔은 비어 있다
-  given: [{put: {a: "1"}}]
-  when: {scan: {start: b, stop: a}}
+  given: [{put: {like-a: "1"}}]
+  when: {scan: {start: like-b, stop: like-a}}
   then: {}
 
 - name: 개수는 더하고 뺀 만큼 바뀐다

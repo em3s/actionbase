@@ -1,32 +1,58 @@
 # Actionbase CLI
 
-The Actionbase CLI is a command-line interface for managing and maintaining Actionbase.
+The Actionbase CLI calls the v4 API, loads example data and moves metadata from v3.
 
-## Development Setup
-
-### Requirements
-
-- Go 1.19 or higher
-- Make (optional)
-
-### Local Build
+## Usage
 
 ```bash
-# Download dependencies
-make deps
-
-# Build
-make build
-
-# Run
-make run
+actionbase get databases
+actionbase post databases '{"database": "shop"}'
+actionbase post databases/shop/collections @likes.json
+actionbase get 'databases/shop/collections/likes/edges?source=alice&target=phone'
+actionbase put databases/shop/collections/likes '{"active": false}'
+actionbase delete databases/shop/collections/likes
 ```
 
-Or use Go commands directly:
+A path without a leading slash is below `/v4/`. The server is `--host`, then `$ACT_HOST`,
+then `http://localhost:8080`. `$ACT_API_KEY` is sent as the `Authorization` header.
+
+### Loading a file
+
+`actionbase load data.yaml` sends a list of requests in order and stops at the first failure.
+Creating what already exists is skipped. `__CURRENT_TIMESTAMP__` becomes the time in milliseconds.
+
+```yaml
+- path: /v4/databases
+  body: {database: shop}
+- path: /v4/databases/shop/collections
+  body:
+    collection: likes
+    schema: {type: edge, source: {type: string}, target: {type: string}}
+- path: /v4/databases/shop/collections/likes/edges
+  body:
+    operations:
+      - {op: insert, edge: {version: __CURRENT_TIMESTAMP__, source: alice, target: phone}}
+```
+
+### Moving metadata from v3
 
 ```bash
-go build -o build/actionbase ./cmd/actionbase
-./build/actionbase
+actionbase metadata export --from http://old-server:8080 > metadata.yaml
+actionbase metadata import --to http://new-server:8080 --dry-run metadata.yaml
+actionbase metadata import --to http://new-server:8080 metadata.yaml
+```
+
+Export only reads. What v4 cannot hold (groups, caches, prepared queries, names it rejects) is
+listed on standard error. Pass `--namespace` when a v3 storage does not name its HBase namespace.
+Import skips what is already the same, never overwrites what differs, and exits non-zero for it.
+
+## Development
+
+Go 1.21 or later.
+
+```bash
+make build   # build/actionbase
+make test
 ```
 
 ## Release Guide
@@ -72,36 +98,3 @@ To reproduce the archives locally:
 cd cli
 make package VERSION=1.0.0
 ```
-
-> The two sections below describe filenames for an `install.sh` helper that is not present
-> in this repository. They do not describe what the release workflow publishes; see
-> section 2 above for that.
-
-### 3. Binary Filename Convention
-
-Binary files uploaded to GitHub Release must follow this naming format:
-
-- `actionbase-{os}-{arch}` (Linux, macOS)
-- `actionbase-{os}-{arch}.exe` (Windows)
-
-Examples:
-- `actionbase-linux-amd64`
-- `actionbase-darwin-amd64`
-- `actionbase-darwin-arm64`
-- `actionbase-windows-amd64.exe`
-
-These filenames are used by the `install.sh` script to automatically download the correct binary.
-
-### 4. Verify Installation Script
-
-The `install.sh` script downloads binaries using the following URL pattern:
-
-```
-https://github.com/kakao/actionbase/releases/download/v{VERSION}/actionbase-{OS}-{ARCH}
-```
-
-Examples:
-- `https://github.com/kakao/actionbase/releases/download/v1.0.0/actionbase-darwin-arm64`
-- `https://github.com/kakao/actionbase/releases/download/v1.0.0/actionbase-linux-amd64`
-
-After creating a release, verify that the installation script works correctly.

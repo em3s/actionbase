@@ -138,10 +138,12 @@ internal val Schema.names: List<String>
 
 internal fun Schema.typeOf(field: String): Type =
     when (this) {
-        is Schema.MultiEdge -> mapOf("version" to Type.LONG, "source" to id.type, "target" to id.type)
         is Schema.Linked -> mapOf("version" to Type.LONG, "source" to source.type, "target" to target.type)
         is Schema.Vertex -> emptyMap()
     }[field] ?: typeOfProperty(field)
+
+internal fun Schema.typeInIndex(field: String): Type =
+    if (this is Schema.MultiEdge && field in setOf("source", "target")) id.type else typeOf(field)
 
 internal fun Schema.typeOfProperty(name: String): Type =
     requireNotNull(properties.find { it.name == name }) { "Unknown property '$name'" }.type
