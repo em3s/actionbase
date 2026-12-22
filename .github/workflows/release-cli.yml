@@ -163,5 +163,4 @@ jobs:
             echo
             echo '**This release is a DRAFT.** Review the notes and click Publish.'
             echo 'Leave "Set as the latest release" unchecked.'
-            echo 'Then update `Formula/actionbase.rb` (`url` and `sha256`).'
           } >> "$GITHUB_STEP_SUMMARY"
