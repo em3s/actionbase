@@ -58,7 +58,7 @@ data class Collection(
     override val database: String,
     val collection: String,
     val schema: Schema,
-    val storage: String? = null,
+    val storage: String = DEFAULT_STORAGE,
     val mode: Mode = Mode.SYNC,
     override val description: String = "",
     override val active: Boolean = true,
@@ -109,7 +109,7 @@ data class Queue(
     override val database: String,
     val queue: String,
     val partitions: Int = 30,
-    val storage: String? = null,
+    val storage: String = DEFAULT_STORAGE,
     override val description: String = "",
     override val active: Boolean = true,
     override val audit: Audit? = null,
@@ -131,6 +131,7 @@ data class Queue(
         }
 }
 
+const val DEFAULT_STORAGE = "actionbase.data"
 const val SEQ = "seq"
 const val VALUE = "value"
 

@@ -8,9 +8,9 @@ data class Condition(
     val values: List<Any>,
 ) {
     fun matches(value: Any?): Boolean {
-        if (value == null) return false
-        val low = compareValues(value as Comparable<*>, values.first() as Comparable<*>)
-        val high = compareValues(value as Comparable<*>, values.last() as Comparable<*>)
+        if (value !is Comparable<*>) return false
+        val low = compareValues(value, values.first() as Comparable<*>)
+        val high = compareValues(value, values.last() as Comparable<*>)
         return when (comparison) {
             Comparison.EQ, Comparison.IN -> value in values
             Comparison.GT -> low > 0

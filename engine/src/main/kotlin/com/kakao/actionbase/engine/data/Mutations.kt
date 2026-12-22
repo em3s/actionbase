@@ -22,6 +22,7 @@ import com.kakao.actionbase.engine.log.Log
 import com.kakao.actionbase.engine.log.Record
 import com.kakao.actionbase.engine.log.Status
 import com.kakao.actionbase.engine.storage.Locks
+import com.kakao.actionbase.engine.storage.Storage
 import com.kakao.actionbase.engine.storage.Table
 import com.kakao.actionbase.engine.ulid
 import org.slf4j.LoggerFactory
@@ -44,7 +45,7 @@ data class Result(
 
 class Mutations(
     private val catalog: Catalog,
-    private val tables: Tables,
+    private val storage: Storage,
     private val queries: Queries,
     private val locks: Locks,
     private val wal: Log,
@@ -61,7 +62,7 @@ class Mutations(
         Mono
             .fromCallable {
                 val collection = catalog.collection(database, name)
-                val ctx = Context(collection, tables.of(collection), name, origin, mode ?: collection.mode, lock)
+                val ctx = Context(collection, storage.table(collection.storage), name, origin, mode ?: collection.mode, lock)
                 require(ctx.mode == Mode.SYNC || wal.enabled) { "Async mode needs a WAL, and this server has none" }
                 ctx to operations.map { ctx.toChange(it) }
             }.flatMap { (ctx, changes) ->
@@ -96,9 +97,8 @@ class Mutations(
     ): Mono<Int> =
         Mono
             .fromCallable {
-                require(
-                    catalog.collection(database, name).schema is Schema.ImmutableEdge,
-                ) { "Only immutable edges can be deleted by range" }
+                val schema = catalog.collection(database, name).schema
+                require(schema is Schema.ImmutableEdge) { "Only immutable edges can be deleted by range" }
             }.flatMap { queries.scan(database, name, index, node, direction, range, limit = limit) }
             .flatMap { page -> write(database, name, page.edges.map { Operation(Op.DELETE, it) }, origin, Mode.SYNC) }
             .map { results ->
@@ -125,13 +125,7 @@ class Mutations(
                 .map { rows -> rows.firstOrNull()?.let { ctx.layout.decodeState(it.value) } ?: State() }
                 .flatMap { before ->
                     val states = group.runningFold(before) { state, change -> ctx.layout.next(state, change.event) }
-                    val outcomes =
-                        group.mapIndexed {
-                            i,
-                            change,
-                            ->
-                            Outcome(change, status(states[i], states[i + 1]), states[i], states[i + 1])
-                        }
+                    val outcomes = group.zip(states.zipWithNext()) { change, (old, new) -> Outcome(change, status(old, new), old, new) }
                     ctx.table
                         .write(ctx.layout.change(key, before, states.last()))
                         .then(cdc.append(outcomes.map { ctx.toCdc(it) }))
