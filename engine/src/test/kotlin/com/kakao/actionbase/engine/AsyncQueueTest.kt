@@ -63,7 +63,7 @@ class AsyncQueueTest {
         val wal = MemoryLog()
         val async = MemoryLog()
         val engine = Engine(MemoryStorage(), wal, async = if (given.separate) async else wal)
-        val likes = Collection("shop", "likes", Schema.Edge(Field(Type.STRING), Field(Type.STRING)))
+        val likes = Collection("shop", "likes", Schema.Edge(Field(Type.STRING), Field(Type.STRING)), "actionbase.data")
         listOf(Database("shop"), likes).forEach { engine.definitions.create(it, "alice").block() }
 
         val results =

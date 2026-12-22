@@ -32,11 +32,11 @@ Four more options are for clusters that use Kerberos, and one sets how new table
 
 ## Tables
 
-| Table               | Holds                                              |
-| ------------------- | -------------------------------------------------- |
-| `actionbase.system` | Definitions                                        |
-| `actionbase.data`   | Data of collections and queues without a `storage` |
-| Your own            | Data of those that name one, such as `shop.likes`  |
+| Table             | Holds                                              |
+| ----------------- | -------------------------------------------------- |
+| `<tenant>.system` | Definitions                                        |
+| `<tenant>.data`   | Data of collections and queues without a `storage` |
+| Your own          | Data of those that name one, such as `shop.likes`  |
 
 The part before the first dot is the HBase namespace. When you start a server or create a collection, missing namespaces and tables are created. Existing tables are used as they are, and their settings are not changed. If the server's account may not create tables, create them first.
 

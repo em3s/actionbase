@@ -34,7 +34,7 @@ class DocumentTest(
         val served =
             requestMappingHandlerMapping.handlerMethods.keys
                 .flatMap { route -> route.patternsCondition.patterns.map { "${route.methodsCondition.methods.single()} $it" } }
-                .filter { "/v4/" in it }
+                .filter { " /v4" in it }
                 .flatMap { route ->
                     val kinds = KINDS.find(route)
                     if (kinds == null) listOf(route) else kinds.groupValues[1].split("|").map { route.replace(kinds.value, it) }
@@ -59,7 +59,7 @@ class DocumentTest(
 
     private companion object {
         val EXAMPLE = Regex("```bash\n(curl .*?)\n```\n\n```http\nHTTP/1.1 (\\d+).*?\n(.*?)```", RegexOption.DOT_MATCHES_ALL)
-        val ENDPOINT = Regex("^\\| `([A-Z]+ /v4/\\S+)`", RegexOption.MULTILINE)
+        val ENDPOINT = Regex("^\\| `([A-Z]+ /v4\\S*)`", RegexOption.MULTILINE)
         val KINDS = Regex("\\{\\w+:(.*?)}")
         val VARIABLE = Regex("\\{\\w+}")
         val TIME_OR_ULID = Regex("(?<=(created|updated)At\": ?)\\d+|\\b01[0-9A-Z]{24}\\b")

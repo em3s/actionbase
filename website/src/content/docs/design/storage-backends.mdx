@@ -27,17 +27,25 @@ HBase writes the rows of one edge as a batch, and a batch can fail halfway. If y
 
 There is no default storage. Without `actionbase.storage.type`, the server does not start.
 
-| Setting                           | Meaning                                                              | Default             |
-| --------------------------------- | -------------------------------------------------------------------- | ------------------- |
-| `actionbase.storage.type`         | `hbase`, `slatedb`, `redis` or `memory`                              | None                |
-| `actionbase.storage.options`      | Options of that storage                                              | None                |
-| `actionbase.storage.system-table` | The table for definitions                                            | `actionbase.system` |
-| `actionbase.role`                 | `all`, `data` or `control`. Storage for one server only allows `all` | `all`               |
-| `actionbase.refresh-every`        | How often to read the definitions made by other servers              | `1m`                |
+| Setting                      | Meaning                                                              | Default      |
+| ---------------------------- | -------------------------------------------------------------------- | ------------ |
+| `actionbase.tenant`          | The tenant of this server                                            | `actionbase` |
+| `actionbase.storage.type`    | `hbase`, `slatedb`, `redis` or `memory`                              | None         |
+| `actionbase.storage.options` | Options of that storage                                              | None         |
+| `actionbase.role`            | `all`, `data` or `control`. Storage for one server only allows `all` | `all`        |
+| `actionbase.refresh-every`   | How often to read the definitions made by other servers              | `1m`         |
 
 These are Spring Boot settings. Put them in `application.yaml`, or pass them as arguments like `--actionbase.storage.type=memory`.
 
-A collection or queue goes to the table `actionbase.data`, unless its definition names another `storage`.
+Definitions are in the table `<tenant>.system`. A collection or queue goes to `<tenant>.data`, unless its definition names another `storage`.
+
+### Tenants
+
+A tenant is a group of servers with their own definitions and data. `actionbase.tenant` is fixed in the settings of a server, and no request can change it. It is `actionbase` by default and may have letters, digits and `_`.
+
+Several tenants can share an HBase cluster or a Redis server, because each has its own tables. With SlateDB, give each tenant its own `url`.
+
+Ask a server for its tenant with [`GET /v4`](/api-references/). Every [WAL and CDC](/operations/wal-cdc/) record names it too.
 
 ### HBase
 

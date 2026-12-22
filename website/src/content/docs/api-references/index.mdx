@@ -22,6 +22,24 @@ docker run -p 8080:8080 ghcr.io/kakao/actionbase:standalone
 
 The requests use `curl --json`, which needs curl 7.82 or later. It sends a `POST` with `Content-Type: application/json`.
 
+## Tenant
+
+| Endpoint  | Use                         |
+| --------- | --------------------------- |
+| `GET /v4` | Which tenant this server is |
+
+```bash
+curl http://localhost:8080/v4
+```
+
+```http
+HTTP/1.1 200 OK
+
+{"tenant": "actionbase"}
+```
+
+A server belongs to one [tenant](/design/storage-backends/#tenants), fixed in its settings.
+
 ## Headers
 
 | Header         | Meaning                                                                  | Default          |

@@ -17,16 +17,22 @@ class Engine(
     private val wal: Log = NoLog,
     private val cdc: Log = NoLog,
     private val async: Log = wal,
-    private val systemTable: String = "actionbase.system",
+    val tenant: String = "actionbase",
     refreshEvery: Duration = Duration.ofMinutes(1),
 ) : AutoCloseable {
-    private val system = storage.create(systemTable).block().let { storage.table(systemTable) }
+    init {
+        require(TENANT.matches(tenant)) { "'$tenant' is not a valid tenant. Use letters, 0-9 and _" }
+        storage.create("$tenant.system").block()
+    }
+
+    private val system = storage.table("$tenant.system")
     private val locks = Locks()
 
+    val defaultStorage = "$tenant.data"
     val catalog = Catalog(system).also { it.refresh().block() }
     val definitions = Definitions(catalog, system, storage, locks)
     val queries = Queries(catalog, storage)
-    val mutations = Mutations(catalog, storage, queries, locks, wal, cdc, async)
+    val mutations = Mutations(tenant, catalog, storage, queries, locks, wal, cdc, async)
     val queues = Queues(catalog, mutations, queries)
 
     private val refreshing: Disposable =
@@ -39,5 +45,9 @@ class Engine(
     override fun close() {
         refreshing.dispose()
         listOf(wal, cdc, async, storage).distinct().forEach(AutoCloseable::close)
+    }
+
+    private companion object {
+        val TENANT = Regex("[A-Za-z0-9_]+")
     }
 }

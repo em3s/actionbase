@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.ResponseStatus
 import reactor.core.publisher.Mono
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.node.ObjectNode
+import tools.jackson.databind.node.StringNode
 
 @ControlPlane
 @RequestMapping("/v4/databases")
@@ -64,7 +65,7 @@ class DatabaseApi(
 @ControlPlane
 @RequestMapping("/v4/databases/{database}/{kind:collections|aliases|queues}")
 class DefinitionApi(
-    engine: Engine,
+    private val engine: Engine,
 ) {
     private val definitions = engine.definitions
 
@@ -81,7 +82,10 @@ class DefinitionApi(
         @PathVariable kind: String,
         @RequestBody body: ObjectNode,
         origin: Origin,
-    ): Mono<JsonNode> = definitions.create(body.put("database", database).read(type(kind)), origin.actor).map(::view)
+    ): Mono<JsonNode> {
+        if (kind != "aliases") body.putIfAbsent("storage", StringNode(engine.defaultStorage))
+        return definitions.create(body.put("database", database).read(type(kind)), origin.actor).map(::view)
+    }
 
     @GetMapping("/{name}")
     fun get(
