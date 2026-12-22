@@ -20,7 +20,7 @@ class DocumentTest(
     @Autowired private val requestMappingHandlerMapping: RequestMappingHandlerMapping,
 ) {
     @TestFactory
-    fun `문서의 예제는 적힌 대로 동작한다`(): List<DynamicTest> =
+    fun `every example in the docs works as written`(): List<DynamicTest> =
         pages
             .flatMap { EXAMPLE.findAll(it) }
             .map { example ->
@@ -29,7 +29,7 @@ class DocumentTest(
             }
 
     @Test
-    fun `문서와 서버의 경로 목록이 같다`() {
+    fun `the docs and the server have the same endpoints`() {
         val documented = pages.flatMap { ENDPOINT.findAll(it) }.map { it.groupValues[1] }
         val served =
             requestMappingHandlerMapping.handlerMethods.keys

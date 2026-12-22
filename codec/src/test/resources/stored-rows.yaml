@@ -1,4 +1,4 @@
-- name: edge는 상태, 양방향 색인, 개수를 남긴다
+- name: an edge leaves its state, indexes in both directions, and counts
   given:
     name: shop.likes
     schema: {"type": "edge", "source": {"type": "string"}, "target": {"type": "string"}, "properties": [{"name": "price", "type": "long", "nullable": true}, {"name": "memo", "type": "string", "nullable": true}, {"name": "createdAt", "type": "long", "nullable": false}], "direction": "both", "indexes": [{"name": "recent", "fields": [{"name": "createdAt", "order": "desc"}]}, {"name": "cheap", "fields": [{"name": "price", "order": "asc"}, {"name": "createdAt", "order": "desc"}]}]}
@@ -48,7 +48,7 @@
     "d6481ccf34626f6f6b002b2930003b297c29832b830d09902c8000000000000005d37fffffffffffff9134616c69636500": "2c800000000000006e2b098d42c32c80000000000000052b0b5e8cd7052b333f93262c800000000000006e"
     "edb5e2d634637570002b2930003b297e2983": "0000000000000002"
 
-- name: 색인이 없는 edge는 상태와 개수만 남긴다
+- name: an edge without indexes leaves only its state and counts
   given:
     name: shop.follows
     schema: {"type": "edge", "source": {"type": "long"}, "target": {"type": "long"}, "properties": [], "direction": "out", "indexes": []}
@@ -64,7 +64,7 @@
     "f5f303572c80000000000000012b691aa5d1297d2c8000000000000002": "29812c80000000000000012b9241de312c80000000000000012c8000000000000001"
     "f5f303572c80000000000000012b691aa5d1297d2c8000000000000003": "29802c80000000000000042b9241de312c80000000000000022c80000000000000022bbc6393822c80000000000000042c8000000000000004"
 
-- name: 모든 자료형을 오름차순과 내림차순으로 적는다
+- name: every type is written in ascending and descending order
   given:
     name: shop.types
     schema: {"type": "edge", "source": {"type": "long"}, "target": {"type": "string"}, "properties": [{"name": "p_boolean", "type": "boolean", "nullable": true}, {"name": "p_byte", "type": "byte", "nullable": true}, {"name": "p_short", "type": "short", "nullable": true}, {"name": "p_int", "type": "int", "nullable": true}, {"name": "p_long", "type": "long", "nullable": true}, {"name": "p_float", "type": "float", "nullable": true}, {"name": "p_double", "type": "double", "nullable": true}, {"name": "p_string", "type": "string", "nullable": true}, {"name": "p_object", "type": "object", "nullable": true}], "direction": "in", "indexes": [{"name": "up", "fields": [{"name": "p_boolean", "order": "asc"}, {"name": "p_byte", "order": "asc"}, {"name": "p_short", "order": "asc"}, {"name": "p_int", "order": "asc"}, {"name": "p_long", "order": "asc"}, {"name": "p_float", "order": "asc"}, {"name": "p_double", "order": "asc"}, {"name": "p_string", "order": "asc"}]}, {"name": "down", "fields": [{"name": "p_boolean", "order": "desc"}, {"name": "p_byte", "order": "desc"}, {"name": "p_short", "order": "desc"}, {"name": "p_int", "order": "desc"}, {"name": "p_long", "order": "desc"}, {"name": "p_float", "order": "desc"}, {"name": "p_double", "order": "desc"}, {"name": "p_string", "order": "desc"}]}]}
@@ -86,7 +86,7 @@
     "cd55307a2c80000000000000072bfd961a9a297d34656d70747900": "29812c80000000000000022b1063bb91052c80000000000000022bbddb547a052c80000000000000022bdcd798a2052c80000000000000022b9a6b1e76052c80000000000000022b9409f067052c80000000000000022b1d48913f052c80000000000000022b9016ca11052c80000000000000022b97ee3948052c80000000000000022b2dfa7067052c80000000000000022b9241de312c80000000000000022c8000000000000002"
     "cd55307a2c80000000000000072bfd961a9a297d3466756c6c00": "29812c80000000000000012b1063bb91362c80000000000000012bbddb547a297f2c80000000000000012bdcd798a22a812c2c80000000000000012b9a6b1e762b7ffeee902c80000000000000012b9409f0672c80000100000000002c80000000000000012b1d48913f30bfc000002c80000000000000012b9016ca11313ffdffffffffffff2c80000000000000012b97ee394834612262002c80000000000000012b2dfa7067327b226b223a5b312c2274776f222c6e756c6c5d7d002c80000000000000012b9241de312c80000000000000012c8000000000000001"
 
-- name: multi edge는 id로 구분하고 양 끝을 속성으로 남긴다
+- name: a multi edge is told apart by id and keeps both ends as properties
   given:
     name: shop.orders
     schema: {"type": "multiEdge", "id": {"type": "long"}, "source": {"type": "string"}, "target": {"type": "string"}, "properties": [{"name": "amount", "type": "long", "nullable": true}, {"name": "paidAt", "type": "long", "nullable": false}], "direction": "both", "indexes": [{"name": "paid", "fields": [{"name": "paidAt", "order": "desc"}]}]}
@@ -109,7 +109,7 @@
     "e8c8b87f2c80000000000000012bdb694759297d2c8000000000000001": "29812c80000000000000642bdacf7f962c80000000000003e82c80000000000000642b8addeab02c80000000000000642c80000000000000642bc43e528934616c696365002c80000000000000642b49e856933470686f6e65002c80000000000000642b9241de312c80000000000000642c8000000000000064"
     "eb973d0534626f6f6b002bdb694759297e2983": "0000000000000000"
 
-- name: immutable edge는 색인만 남긴다
+- name: an immutable edge leaves only indexes
   given:
     name: shop.views
     schema: {"type": "immutableEdge", "source": {"type": "string"}, "target": {"type": "string"}, "properties": [{"name": "at", "type": "long", "nullable": false}, {"name": "memo", "type": "string", "nullable": true}], "direction": "out", "indexes": [{"name": "at", "fields": [{"name": "at", "order": "asc"}]}]}
@@ -124,7 +124,7 @@
     "3cebaa4134616c696365002bb7d2c9db297c29822bfbc269dd2c800000000000007834626f6f6b00": "2c80000000000000782bfbc269dd2c80000000000000782b0b5e8cd705"
     "b33e633734626f62002bb7d2c9db297c29822bfbc269dd2c800000000000008234626f6f6b00": "2c80000000000000822bfbc269dd2c80000000000000822b0b5e8cd705"
 
-- name: vertex는 상태만 남긴다
+- name: a vertex leaves only its state
   given:
     name: shop.users
     schema: {"type": "vertex", "id": {"type": "string"}, "properties": [{"name": "name", "type": "string", "nullable": false}, {"name": "age", "type": "int", "nullable": true}]}
@@ -137,7 +137,7 @@
     "a0fe72b534626f62002b1e18a9ff297d342d00": "29802c80000000000000d22b4c0bc31f052c80000000000000d22b64922c28052c80000000000000d22b9241de312c800000000000006e2c800000000000006e2bbc6393822c80000000000000d22c80000000000000d2"
     "f42d09ec34616c696365002b1e18a9ff297d342d00": "29812c80000000000000c82b4c0bc31f34416c696365002c80000000000000642b64922c282b8000001f2c80000000000000c82b9241de312c80000000000000642c8000000000000064"
 
-- name: queue의 메시지는 immutable edge로 남는다
+- name: a queue message is stored as an immutable edge
   given:
     name: shop.mails
     schema: {"type": "immutableEdge", "source": {"type": "long"}, "target": {"type": "string"}, "properties": [{"name": "seq", "type": "long", "nullable": false}, {"name": "value", "type": "string", "nullable": false}], "direction": "out", "indexes": [{"name": "seq", "fields": [{"name": "seq", "order": "asc"}]}]}
@@ -150,7 +150,7 @@
     "2a16f73b2c80000000000000012b3457c618297c29822b2bb4d3662c80000000000000023430314d4146303735424a584b4a4439335441435952473254585600": "2c80000000000000022b2bb4d3662c80000000000000022b74aefeb0347b22626f6479223a22776f726c64227d00"
     "6a4e89a62c80000000000000032b3457c618297c29822b2bb4d3662c80000000000000033430314d4146303735424a4352533732353959443039534354355400": "2c80000000000000032b2bb4d3662c80000000000000032b74aefeb03422706c61696e2200"
 
-- name: v2의 HASH도 색인 없는 edge로 읽고 쓴다
+- name: a v2 HASH label reads and writes as an edge without indexes
   given:
     name: shop.v2_hash
     schema: {"type": "edge", "source": {"type": "string"}, "target": {"type": "string"}, "properties": [{"name": "at", "type": "long", "nullable": false}], "direction": "out", "indexes": []}
@@ -163,7 +163,7 @@
     "f6295c3334616c696365002b65aa9f3f297d34626f6f6b00": "29802c80000000000000782bfbc269dd052c80000000000000782b9241de312c800000000000006e2c800000000000006e2bbc6393822c80000000000000782c8000000000000078"
     "f6295c3334616c696365002b65aa9f3f297d3470686f6e6500": "29812c80000000000000642bfbc269dd2c80000000000000642c80000000000000642b9241de312c80000000000000642c8000000000000064"
 
-- name: v2의 INDEXED도 edge로 읽고 쓴다
+- name: a v2 INDEXED label reads and writes as an edge
   given:
     name: shop.v2_indexed
     schema: {"type": "edge", "source": {"type": "string"}, "target": {"type": "string"}, "properties": [{"name": "at", "type": "long", "nullable": false}], "direction": "both", "indexes": [{"name": "at_desc", "fields": [{"name": "at", "order": "desc"}]}]}
