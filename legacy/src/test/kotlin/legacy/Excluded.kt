@@ -19,7 +19,7 @@ class Excluded : ExecutionCondition {
                 .readText()
                 .lines()
                 .map { line -> line.split("|").map { it.trim() } }
-                .filter { it.size == 3 && "#" in it[0] && it[1] in setOf("removed", "internal") }
+                .filter { it.size == 3 && "#" in it[0] && it[1] in setOf("removed", "internal", "absent") }
                 .associate { (name, category, reason) -> name to "$category: $reason" }
     }
 }

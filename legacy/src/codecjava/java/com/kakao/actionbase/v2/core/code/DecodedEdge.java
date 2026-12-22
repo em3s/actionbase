@@ -30,6 +30,10 @@ public class DecodedEdge {
     return V2.decode(row.key, row.value, names);
   }
 
+  public static DecodedEdge fromMetastore(KeyValue<String> row, Map<Integer, String> names) {
+    throw new UnsupportedOperationException("v4 has no metastore");
+  }
+
   public boolean isActive() { return active; }
 
   public long getTs() { return ts; }

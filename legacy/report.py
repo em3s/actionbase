@@ -16,6 +16,7 @@ for path in glob.glob("build/methods-*.tsv"):
         if status == "FAILED":
             details.setdefault(name, detail)
 
+KOTEST = re.compile(r"io\.kotest\.core\.spec\.style")
 table = collections.defaultdict(collections.Counter)
 invocations = collections.defaultdict(collections.Counter)
 module_of = {}
@@ -25,9 +26,11 @@ for path in glob.glob("v3/*/src/test/**/*.*", recursive=True):
     module, name = path.split("/")[1], re.sub(r"^v3/[^/]+/src/test/(java|kotlin)/", "", path)
     text = open(path).read()
     count = len(ANNOTATION.findall(text))
+    if KOTEST.search(text):
+        module, count = "engine (Kotest, generated names not counted)", len(re.findall(r'^\s*"[^\n]*" \{$', text, re.M))
     rule = next((r for r in files if fnmatch.fnmatch(name, r[0])), None)
     table[module]["methods"] += count
-    if rule and rule[1] in ("removed", "internal"):
+    if rule and rule[1] in ("removed", "internal", "absent"):
         table[module][rule[1]] += count
         continue
     package = os.path.dirname(name).replace("/", ".")

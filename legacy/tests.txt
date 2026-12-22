@@ -1,5 +1,5 @@
 # pattern | category | reason
-# removed, internal: not compiled (a file) or skipped with the reason (a method).
+# removed, internal, absent: not compiled (a file) or skipped with the reason (a method).
 # carried: runs, but only touches v3 classes copied as they were, so it says nothing about v4.
 # difference, limit, bug: runs and fails; the reason says why.
 com/kakao/actionbase/v2/core/code/AbstractEdgeEncoderTest.java | removed | Pool of reusable encode buffers
@@ -122,3 +122,90 @@ com.kakao.actionbase.server.api.graph.v3.metadata.V3NameValidatorTest$FieldNameV
 com.kakao.actionbase.server.api.graph.v3.metadata.V3NameValidatorTest$FieldNameVariantsTest#validateTable error message | difference | Same rejection, other words
 com.kakao.actionbase.server.api.graph.v3.metadata.V3NameValidatorTest$InvalidNamesTest#name starting with non-letter should fail | difference | Same rejection, other words
 com.kakao.actionbase.server.api.graph.v3.metadata.V3NameValidatorTest$InvalidNamesTest#name with invalid characters should fail | difference | Same rejection, other words
+com/kakao/actionbase/core/codec/DefaultBufferCapacityTest.kt | removed | Pool of reusable encode buffers
+com/kakao/actionbase/core/time/TimestampUtilTest.kt | removed | Time buckets of group keys
+com/kakao/actionbase/engine/queue/QueueMetadataCodecTest.kt | internal | v3 hid a queue in the comment of a table, v4 has a queue definition
+com/kakao/actionbase/engine/storage/StorageOpCollectorTest.kt | removed | Mutation context
+com/kakao/actionbase/engine/service/** | removed | Aggregation and rank
+com/kakao/actionbase/engine/query/** | removed | Prepared query and SQL transform
+com/kakao/actionbase/engine/sql/** | removed | Calcite SQL and its DataFrame
+com/kakao/actionbase/engine/experiments/** | removed | Experiments
+com/kakao/actionbase/engine/metadata/MutationModeContextTest.kt | removed | Server-wide and forced mutation mode, IGNORE mode
+com/kakao/actionbase/engine/storage/DefaultStorageBackendFactoryTest.kt | absent | storage-hbase is not on this branch
+com/kakao/actionbase/engine/storage/HBase* | absent | storage-hbase is not on this branch
+com/kakao/actionbase/engine/datastore/HBase* | absent | storage-hbase is not on this branch
+com/kakao/actionbase/engine/binding/** | removed | HBase admin
+com/kakao/actionbase/test/hbase/** | absent | storage-hbase is not on this branch
+com/kakao/actionbase/v2/engine/compat/** | absent | storage-hbase is not on this branch
+com/kakao/actionbase/v2/engine/label/hbase/** | absent | storage-hbase is not on this branch
+com/kakao/actionbase/v2/engine/storage/hbase/** | absent | storage-hbase is not on this branch
+com/kakao/actionbase/v2/engine/storage/druid/** | removed | Druid, has no test method
+com/kakao/actionbase/v2/engine/label/metastore/** | removed | MySQL metastore
+com/kakao/actionbase/v2/engine/metastore/** | removed | MySQL metastore
+com/kakao/actionbase/v2/engine/MetastoreReloadSpec.kt | removed | MySQL metastore
+com/kakao/actionbase/v2/engine/InitialSpec.kt | removed | System tables
+com/kakao/actionbase/v2/engine/GraphSpec.kt | internal | Writes a definition behind the back of the v3 catalog
+com/kakao/actionbase/v2/engine/BlockHoundSpec.kt | internal | Tests BlockHound itself
+com/kakao/actionbase/v2/engine/dml/GraphSystemAsyncSpec.kt | removed | Server-wide mutation mode
+com/kakao/actionbase/v2/engine/v3/edge/MutationServiceSystemAsyncSpec.kt | removed | Server-wide mutation mode
+com/kakao/actionbase/v2/engine/metadata/StorageSpec.kt | removed | Storage definitions
+com/kakao/actionbase/v2/engine/service/ddl/DatastoreTableReferencesSpec.kt | removed | Admin view of the tables a storage is used by
+com/kakao/actionbase/v2/engine/cdc/** | internal | v3 CDC record and producer classes, v4 has its own log record
+com/kakao/actionbase/v2/engine/wal/** | internal | v3 WAL producer classes, v4 has its own log record
+com/kakao/actionbase/v2/engine/producer/** | internal | v3 WAL and CDC producer classes
+com/kakao/actionbase/v2/engine/edge/MutationResultItemContextTest.kt | removed | Mutation context
+com/kakao/actionbase/v2/engine/edge/EdgeSchemaSpec.kt | removed | MySQL metastore rows
+com/kakao/actionbase/v2/engine/entity/** | removed | Aggregation
+com/kakao/actionbase/v2/engine/label/LabelEntitySpec.kt | internal | How v3 stored a definition as an edge
+com/kakao/actionbase/v2/engine/v3/EdgeCacheQuerySpec.kt | removed | Cache rows and seek
+com/kakao/actionbase/v2/engine/v3/EdgeAggQuerySpec.kt | removed | Aggregation
+com/kakao/actionbase/v2/engine/v3/TopkQuerySpec.kt | removed | Aggregation
+com/kakao/actionbase/v2/engine/v3/MultiHopQuerySpec.kt | removed | Multi-step query
+com/kakao/actionbase/v2/engine/v3/PreparedQuerySpec.kt | removed | Prepared query
+com/kakao/actionbase/v2/engine/v3/TransformQuerySpec.kt | removed | Calcite SQL
+com/kakao/actionbase/v2/engine/v3/query/** | removed | Multi-step query
+com/kakao/actionbase/v2/engine/v3/V2BackedTableBindingTest.kt | removed | Group and cache rows in the v3 table binding
+com/kakao/actionbase/v2/engine/v3/V2BackedMessageBindingTest.kt | internal | v3 WAL and CDC record classes
+com/kakao/actionbase/engine/storage/DatastoreUriTest.kt | carried | v3 class
+com.kakao.actionbase.v2.engine.IssueSpec#ISSUE-1839: Handling situation where data has changed but responds with IDLE | difference | A v4 insert must have the required properties and clears the others it leaves out, a v3 label merged it
+com.kakao.actionbase.v2.engine.IssueSpec#ISSUE-2038: Issue where active=true does not work when insert occurs after update | difference | A v4 CDC record leaves out before and after of an edge that does not exist
+com.kakao.actionbase.v2.engine.IssueSpec#ISSUE-3233: Data result inconsistency according to processing order | difference | The name has a hyphen
+com.kakao.actionbase.v2.engine.alias.AliasSpec#create alias and get alias | removed | System tables
+com.kakao.actionbase.v2.engine.alias.AliasSpec#query on alias | removed | Scan without an index, only the MySQL metastore had it
+com.kakao.actionbase.v2.engine.alias.AliasSpec#mutate on alias | removed | Scan without an index, only the MySQL metastore had it
+com.kakao.actionbase.v2.engine.dml.DmlTests#check simple insert | removed | Scan without an index, only the MySQL metastore had it
+com.kakao.actionbase.v2.engine.label.LabelSpec#empty src scan test - jdbc | removed | Scan without an index, only the MySQL metastore had it
+com.kakao.actionbase.v2.engine.label.LabelSpec#lock clear test | limit | Counts calls of a v3 method; v4 clears a stale lock while it waits for it
+com.kakao.actionbase.v2.engine.label.LabelSpec#read only label fail mutate edge | removed | Read-only labels
+com.kakao.actionbase.v2.engine.label.LabelSpec#test recover fall-backed label | removed | Storage definitions
+com.kakao.actionbase.v2.engine.label.LabelSpec#check cdc log of mutation error | difference | v4 refuses the write before any log, v3 wrote an ERROR record to the CDC
+com.kakao.actionbase.v2.engine.metadata.LabelSpec#getAll | removed | System tables
+com.kakao.actionbase.v2.engine.metadata.LabelSpec#create | removed | System tables
+com.kakao.actionbase.v2.engine.metadata.LabelSpec#get | removed | System tables
+com.kakao.actionbase.v2.engine.metadata.LabelSpec#delete | removed | System tables
+com.kakao.actionbase.v2.engine.metadata.LabelSpec#delete should not allow mutation on LocalBackedJdbcHashLabel | removed | System tables
+com.kakao.actionbase.v2.engine.metadata.ServiceSpec#update should not allow mutation on LocalBackedJdbcHashLabel | removed | System tables
+com.kakao.actionbase.v2.engine.service.ddl.DdlServiceSpec#label cannot be deactivate if active alias exists | difference | v4 allows it, the alias then answers with a conflict
+com.kakao.actionbase.v2.engine.service.ddl.DdlServiceSpec#service cannot be deactivate if active label exists | difference | v4 allows it, everything inside then answers with a conflict
+com.kakao.actionbase.v2.engine.service.ddl.DdlServiceSpec#deactivate service cannot be used | difference | v4 lets a collection be created in an inactive database
+com.kakao.actionbase.v2.engine.service.ddl.DdlServiceSpec#storage can be deactivate if active label not exists | removed | Storage definitions
+com.kakao.actionbase.v2.engine.service.ddl.DdlServiceSpec#deactivate storage cannot be used | removed | Storage definitions
+com.kakao.actionbase.v2.engine.service.ddl.DdlServiceSpec#deactivate alias cannot be read | difference | Refused with Conflict, not UnsupportedOperationException
+com.kakao.actionbase.v2.engine.service.ddl.DdlServiceSpec#deactivate label cannot be read | difference | Refused with Conflict, not UnsupportedOperationException
+com.kakao.actionbase.v2.engine.service.ddl.DdlServiceSpec#label readOnly should be updated | removed | Read-only labels
+com.kakao.actionbase.v2.engine.service.ddl.DdlServiceSpec#read old and new data using old and new indices | difference | The name has a capital letter
+com.kakao.actionbase.v2.engine.service.ddl.DdlServiceSpec#adding not nullable schema fails | bug | v4 accepts a new required property on a collection that may hold data
+com.kakao.actionbase.v2.engine.service.ddl.DdlServiceSpec#check wal and cdc audit log | difference | v4 keeps the audit in the definition and writes no log for definitions
+com.kakao.actionbase.v2.engine.service.ddl.DdlServiceSpec#DDL operations should be synchronous even with systemMutationMode=ASYNC | removed | Server-wide mutation mode
+com.kakao.actionbase.v2.engine.v3.MutationServiceSpec#NilLabel mutation should return IDLE | removed | System tables
+com.kakao.actionbase.v2.engine.v3.MutationServiceSpec#runEvenIfCancelled should complete execution even when cancelled | difference | v4 finishes the cancelled write but runs it again on a second subscription, so the answer depends on timing
+com.kakao.actionbase.v2.engine.v3.MutationServiceSpec#INSERT missing non-nullable field with INSERT_MERGE surfaces INVALID at transit | removed | INSERT_MERGE
+com.kakao.actionbase.v2.engine.v3.MutationServiceSpec#partial INSERTs with INSERT_MERGE merge into one row (fan-in) | removed | INSERT_MERGE
+com.kakao.actionbase.v2.engine.v3.QueryServiceSpec#scan with features=total | removed | Total count in a scan
+com.kakao.actionbase.v2.engine.v3.QueryServiceSpec#scan with invalid ranges | difference | Same refusal, sent through the Mono instead of thrown
+com.kakao.actionbase.v2.engine.v3.edge.ImmutableEdgeSpec#point get is rejected on immutable edge tables | difference | Refused with IllegalArgumentException, not UnsupportedOperationException
+com.kakao.actionbase.v2.engine.v3.edge.ImmutableEdgeSpec#immutable edge produces no count records | difference | v4 refuses to count immutable edges, v3 answered 0
+com.kakao.actionbase.v2.engine.v3.edge.MultiEdgeSpec#when the status of edge is IDLE, the source and target of cdc should have a value of the latest record | difference | v4 has source and target as fields, not also as _source and _target properties
+com.kakao.actionbase.v2.engine.v3.edge.MutationServiceAsyncSpec#ASYNC MULTI_EDGE table with sync request produces WAL and CDC | difference | A v4 log record has the mode in effect, not the modes of the table and the request
+com.kakao.actionbase.v2.engine.v3.edge.MutationServiceAsyncSpec#ASYNC EDGE table with sync request produces WAL and CDC | difference | A v4 log record has the mode in effect, and there is a CDC record for each operation
+com.kakao.actionbase.v2.engine.v3.HashLabelTableBindingTest#V3 API reads and extends rows written by the removed DatastoreHashLabel | limit | Builds a v3 label class by hand; old rows are checked by the codec tests

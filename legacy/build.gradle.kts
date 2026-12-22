@@ -2,7 +2,7 @@ val excluded =
     file("tests.txt")
         .readLines()
         .map { line -> line.split("|").map { it.trim() } }
-        .filter { it.size == 3 && it[1] in setOf("removed", "internal") && "#" !in it[0] }
+        .filter { it.size == 3 && it[1] in setOf("removed", "internal", "absent") && "#" !in it[0] }
         .map { "**/${it[0]}" }
 
 val core: SourceSet by sourceSets.creating { from("core") }
@@ -16,6 +16,16 @@ val serverShims: SourceSet by sourceSets.creating {
 val testServer: SourceSet by sourceSets.creating {
     kotlin.setSrcDirs(listOf("v3/server/src/test/kotlin", "v3/server/src/testFixtures/kotlin", "v3/core/src/testFixtures/kotlin", "src/test/kotlin"))
     resources.setSrcDirs(listOf("v3/server/src/test/resources", "src/test/resources"))
+    listOf(java, kotlin).forEach { it.exclude(excluded) }
+}
+
+val engineShims: SourceSet by sourceSets.creating {
+    kotlin.setSrcDirs(listOf("src/engine/kotlin", "carried/engine/src/main/kotlin"))
+    kotlin.exclude("com/kakao/actionbase/engine/queue/**")
+}
+val testEngine: SourceSet by sourceSets.creating {
+    kotlin.setSrcDirs(listOf("v3/engine/src/test/kotlin", "v3/engine/src/testFixtures/kotlin", "v3/core/src/testFixtures/kotlin", "src/test/kotlin"))
+    resources.setSrcDirs(listOf("v3/engine/src/test/resources", "src/test/resources"))
     listOf(java, kotlin).forEach { it.exclude(excluded) }
 }
 
@@ -72,6 +82,27 @@ dependencies {
     testServer.implementationConfigurationName(libs.junit.launcher)
     testServer.implementationConfigurationName(kotlin("test-junit5"))
 
+    engineShims.implementationConfigurationName(project(":engine"))
+    listOf(core, corejava, codecjava, serverShims).forEach {
+        engineShims.implementationConfigurationName(it.output)
+        testEngine.implementationConfigurationName(it.output)
+    }
+    engineShims.implementationConfigurationName(libs.jackson2.yaml)
+    engineShims.implementationConfigurationName(libs.jackson2.kotlin)
+    engineShims.implementationConfigurationName("org.slf4j:slf4j-api:2.0.17")
+    listOf("core", "java-time", "dao", "jdbc").forEach { engineShims.implementationConfigurationName("org.jetbrains.exposed:exposed-$it:0.42.1") }
+
+    testEngine.implementationConfigurationName(engineShims.output)
+    testEngine.implementationConfigurationName(libs.junit.launcher)
+    testEngine.implementationConfigurationName(kotlin("test-junit5"))
+    testEngine.implementationConfigurationName("org.junit.jupiter:junit-jupiter")
+    testEngine.implementationConfigurationName("io.projectreactor:reactor-test")
+    testEngine.implementationConfigurationName("io.projectreactor.kotlin:reactor-kotlin-extensions:1.2.2")
+    testEngine.implementationConfigurationName("io.kotest:kotest-assertions-core:5.9.1")
+    testEngine.implementationConfigurationName("io.kotest:kotest-runner-junit5:5.9.1")
+    testEngine.implementationConfigurationName("io.mockk:mockk:1.14.2")
+    testEngine.runtimeOnlyConfigurationName("ch.qos.logback:logback-classic")
+
     testImplementation(core.output)
     testImplementation(corejava.output)
     testImplementation(codecjava.output)
@@ -83,6 +114,7 @@ dependencies {
 
 configurations {
     named(testServer.implementationConfigurationName) { extendsFrom(getByName(serverShims.implementationConfigurationName)) }
+    named(testEngine.implementationConfigurationName) { extendsFrom(getByName(engineShims.implementationConfigurationName)) }
     named(testServer.runtimeOnlyConfigurationName) { extendsFrom(getByName(serverShims.runtimeOnlyConfigurationName)) }
 }
 
@@ -92,6 +124,12 @@ tasks.register<Test>("testServer") {
     testClassesDirs = testServer.output.classesDirs
     classpath = testServer.runtimeClasspath
     environment("AB_TENANT", "legacy")
+}
+
+tasks.register<Test>("testEngine") {
+    testClassesDirs = testEngine.output.classesDirs
+    classpath = testEngine.runtimeClasspath
+    jvmArgs("--add-opens=java.base/java.lang=ALL-UNNAMED", "--add-opens=java.base/java.util=ALL-UNNAMED", "-Dnet.bytebuddy.experimental=true")
 }
 
 tasks.withType<Test>().configureEach {
