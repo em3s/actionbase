@@ -23,5 +23,6 @@ dependencies {
 
 tasks.test {
     inputs.dir("$rootDir/website/src/content/docs")
+    inputs.file("$rootDir/website/public/AGENTS.md")
     systemProperties(providers.systemPropertiesPrefixedBy("actionbase.").get())
 }
