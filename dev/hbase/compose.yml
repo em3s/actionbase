@@ -1,0 +1,8 @@
+services:
+  hbase:
+    build: .
+    ports: ["2181:2181", "16000:16000", "16010:16010", "16020:16020", "16030:16030"]
+    volumes: ["data:/data"]
+
+volumes:
+  data:
