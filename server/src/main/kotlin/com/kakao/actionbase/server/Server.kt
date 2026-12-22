@@ -20,7 +20,7 @@ data class Settings(
     val storage: Storage,
     val wal: Log = Log(),
     val cdc: Log = Log(),
-    val refreshEvery: Duration = Duration.ofSeconds(10),
+    val refreshEvery: Duration = Duration.ofMinutes(1),
 ) {
     data class Storage(
         val type: String,
