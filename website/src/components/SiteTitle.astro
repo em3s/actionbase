@@ -1,0 +1,15 @@
+---
+const { siteTitleHref } = Astro.locals.starlightRoute;
+---
+
+<a href={siteTitleHref} class="site-title wordmark" translate="no">actionbase</a>
+
+<style>
+  .site-title {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--sl-color-white);
+    text-decoration: none;
+  }
+</style>

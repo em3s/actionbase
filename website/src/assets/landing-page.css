@@ -1,6 +1,7 @@
 @import '@fontsource-variable/cormorant';
 @import '@fontsource-variable/manrope';
 @import '@fontsource-variable/jetbrains-mono';
+@import './wordmark.css';
 
 :root {
   --accent: #5d5fef;
@@ -135,18 +136,8 @@ a:hover {
 .brand {
   display: flex;
   align-items: center;
+  min-height: 44px;
   color: var(--ink);
-}
-.brand-logo {
-  height: 26px;
-  width: auto;
-  display: block;
-}
-:root[data-theme='light'] .brand-logo-dark {
-  display: none;
-}
-:root[data-theme='dark'] .brand-logo-light {
-  display: none;
 }
 .nav-links {
   display: flex;
@@ -1118,9 +1109,6 @@ a:hover {
   }
   .nav {
     padding-block: 18px;
-  }
-  .brand-logo {
-    height: 22px;
   }
   .nav-links {
     gap: 4px;
