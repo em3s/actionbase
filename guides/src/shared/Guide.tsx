@@ -70,8 +70,8 @@ function Guide({ definition, addSampleData, App }: Props) {
 
 const Header = () => (
   <header>
-    <a className="brand" href="/">
-      <img src="/favicon.svg" alt="" /> Actionbase
+    <a className="brand" href="/" translate="no">
+      actionbase
     </a>
     <nav>
       {apps.map(({ path, name }) => (
