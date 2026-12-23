@@ -1,0 +1,148 @@
+---
+import { previewFeed, strategies } from '../../../guides/src/feed';
+
+const refreshes = [1, 3, 5, 10];
+const initial = 5;
+const notes = {
+  'Fan-in': 'Read the follow list and each author’s posts on every refresh.',
+  'Fan-out': 'The writer copies each post to all its followers. Alice reads just her inbox.',
+  Hybrid: 'The writer copies Carol’s and Dave’s posts. Alice reads her inbox, her follow list and Bob’s posts.',
+};
+const authors = { tower: 'Dave', night: 'Carol', stream: 'Bob' };
+
+// Run the same workload as the app at build time. The guide needs no API server.
+const rows = await Promise.all(strategies.map(async (strategy) => {
+  const runs = await Promise.all(refreshes.map((n) => previewFeed(strategy, n)));
+  return { ...runs[refreshes.indexOf(initial)]!, readsByRefresh: runs.map((run) => run.reads) };
+}));
+const max = Math.max(...rows.map((row) => row.reads + row.writes));
+---
+
+<section class="feed-demo not-content" aria-label="Simulated feed requests">
+  <div class="bar">
+    <strong>Simulated requests</strong>
+    <label>Refreshes
+      <select>
+        {refreshes.map((n) => <option selected={n === initial}>{n}</option>)}
+      </select>
+    </label>
+  </div>
+  <table>
+    <thead>
+      <tr><th>Strategy</th><th class="graph"></th><th>Reads</th><th>Writes</th><th>Total</th></tr>
+    </thead>
+    <tbody>
+      {rows.map((row, i) => (
+        <tr data-reads={JSON.stringify(row.readsByRefresh)} data-writes={row.writes}>
+          <th scope="row"><button type="button" aria-pressed={i === 0}>{row.strategy}</button></th>
+          <td class="graph">
+            <div aria-hidden="true">
+              <i style={{ width: row.reads / max * 100 + '%' }}></i>
+              <i style={{ width: row.writes / max * 100 + '%' }}></i>
+            </div>
+          </td>
+          <td data-read>{row.reads}</td><td>{row.writes}</td><td data-total>{row.reads + row.writes}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+  <div aria-live="polite">
+    {rows.map((row, i) => (
+      <div data-detail hidden={i !== 0}>
+        <p><strong>{row.strategy}</strong> · {notes[row.strategy]}</p>
+        <dl>
+          <div><dt>Publish</dt><dd>{row.publishWrites} writes</dd></div>
+          <div><dt>Fan-out writer</dt><dd>{row.writerReads ? `${row.writerReads} reads · ${row.writerWrites} writes` : 'No calls'}</dd></div>
+          <div><dt>Feed refreshes</dt><dd data-per={row.refreshReads / initial}>{row.refreshReads} reads</dd></div>
+        </dl>
+        <small>Newest first · {row.posts.map((id) => authors[id as keyof typeof authors]).join(' → ')}</small>
+      </div>
+    ))}
+  </div>
+</section>
+
+<script>
+  const demo = document.querySelector<HTMLElement>('.feed-demo')!;
+  const select = demo.querySelector('select')!;
+  const rows = [...demo.querySelectorAll('tbody tr')];
+  const details = demo.querySelectorAll<HTMLElement>('[data-detail]');
+  rows.forEach((row, index) => {
+    row.querySelector('button')!.onclick = () => rows.forEach((item, i) => {
+      item.querySelector('button')!.setAttribute('aria-pressed', String(i === index));
+      details[i]!.hidden = i !== index;
+    });
+  });
+  select.onchange = () => {
+    const calls = rows.map(({ dataset }) => ({
+      reads: Number(JSON.parse(dataset.reads!)[select.selectedIndex]),
+      writes: Number(dataset.writes),
+    }));
+    const max = Math.max(...calls.map(({ reads, writes }) => reads + writes));
+    calls.forEach(({ reads, writes }, i) => {
+      const row = rows[i]!;
+      row.querySelector('[data-read]')!.textContent = String(reads);
+      row.querySelector('[data-total]')!.textContent = String(reads + writes);
+      const bars = row.querySelectorAll('i');
+      bars[0]!.style.width = reads / max * 100 + '%';
+      bars[1]!.style.width = writes / max * 100 + '%';
+      const feed = details[i]!.querySelector<HTMLElement>('[data-per]')!;
+      const n = Number(feed.dataset.per) * Number(select.value);
+      feed.textContent = n === 1 ? '1 read' : n + ' reads';
+    });
+  };
+</script>
+
+<style>
+  :global(.main-pane:has(.feed-demo) .ab-footer) { margin-inline: 0; padding-inline: 0; }
+  .feed-demo {
+    container-type: inline-size;
+    background: var(--sl-color-black);
+    border: 1px solid var(--sl-color-hairline-light);
+    border-radius: .85rem;
+    padding: clamp(.65rem, 2vw, 1.25rem);
+    margin: 1rem 0;
+    font-size: .92rem;
+    color: var(--sl-color-white);
+    --read: #7174ee;
+    --write: #1ca78b;
+  }
+  .bar, label, dl { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+  .bar, dl { justify-content: space-between; }
+  label, dt, small, thead { color: var(--sl-color-gray-2); font-size: .83rem; }
+  button, select {
+    color: var(--sl-color-white);
+    background: transparent;
+    cursor: pointer;
+    font: 700 .875rem var(--sl-font);
+    border-radius: .45rem;
+    padding: .4rem .55rem;
+    border: 1px solid var(--sl-color-hairline-light);
+  }
+  select { background: var(--sl-color-black); }
+  button { width: 100%; white-space: nowrap; }
+  button:hover, button[aria-pressed='true'] { background: var(--ab-accent-fill); color: var(--sl-color-accent-high); border-color: currentColor; }
+  table { width: 100%; margin: 1rem 0; border-spacing: 0; text-align: right; }
+  th, td { padding: .25rem 0 .25rem .85rem; }
+  th:first-child { text-align: left; padding-left: 0; }
+  .graph { width: 100%; }
+  .graph div { display: flex; border-radius: 1rem; overflow: hidden; background: var(--sl-color-gray-6); }
+  .graph i { display: block; height: .65rem; background: var(--read); }
+  .graph i + i { background: var(--write); }
+  thead th:nth-child(3)::before, thead th:nth-child(4)::before {
+    content: ''; display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-right: .3rem; background: var(--read);
+  }
+  thead th:nth-child(4)::before { background: var(--write); }
+  thead th { white-space: nowrap; }
+  td, dd { font-variant-numeric: tabular-nums; }
+  td:last-child, dd { font-weight: 700; }
+  [data-detail] { border-top: 1px solid var(--sl-color-hairline-light); }
+  p, dl { margin: .85rem 0; }
+  dd { margin: 0; }
+  @container (max-width: 27rem) {
+    .graph, thead th::before { display: none !important; }
+    th, td { padding-left: .25rem; }
+    th:first-child { width: 35%; }
+    dl { display: block; }
+    dl > div { display: flex; justify-content: space-between; }
+  }
+</style>
