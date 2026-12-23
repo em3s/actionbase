@@ -10,6 +10,7 @@
 
 import { existsSync } from 'fs';
 import { readFile, writeFile } from 'fs/promises';
+import { STATUS_CODES } from 'http';
 import { format } from 'prettier';
 
 const source = process.argv[2] ?? '../server/build/scenarios.md';
@@ -44,29 +45,33 @@ async function formatLine(line) {
   return [...(status ? ['', status] : [request]), ...(json ? [await pretty(json)] : [])];
 }
 
-// One block for each given, when and then.
+const fold = (summary, content) =>
+  `<details>\n<summary>${summary}</summary>\n\n${content}\n\n</details>`;
+
+// The request a case is about and its status, without the query and the shared database prefix.
+function summarize(code) {
+  const [, method, path, status] =
+    code.match(/^# when\n([A-Z]+) \/v4\/databases\/shop(\/[^\s?]+).*\n(\d{3})\b/m) ?? [];
+  if (!STATUS_CODES[status]) throw new Error(`Unexpected case in ${source}: ${code}`);
+  return `<code>${method} ${path}</code> → ${status} ${STATUS_CODES[status]}`;
+}
+
+// One collapsed case, with a block for each given, when and then.
 async function formatCase(code) {
   const steps = code.split(/\n(?=# )/);
   const blocks = steps.map(async (step) =>
     fence((await Promise.all(step.split('\n').map(formatLine))).flat())
   );
-  return (await Promise.all(blocks)).join('\n\n');
+  return fold(summarize(code), (await Promise.all(blocks)).join('\n\n'));
 }
 
-// One collapsible block for each definition, named after what it creates.
-async function formatDefinition(line) {
-  const [, kind, name] = line.match(/\{"(collection|alias|queue)":"([^"]+)"/) ?? [];
-  if (!name) throw new Error(`Unexpected definition in ${source}: ${line}`);
-  const type = line.match(/"schema":\{"type":"(\w+)"/)?.[1];
-  const summary = `<code>${name}</code> ${type ? `${type} ` : ''}${kind}`;
-  const code = fence(await formatLine(line));
-  return `<details>\n<summary>${summary}</summary>\n\n${code}\n\n</details>`;
+// The shared definitions, collapsed together with the text above them.
+async function formatStart(intro, code) {
+  const blocks = await Promise.all(
+    code.split('\n').map(async (line) => fence(await formatLine(line)))
+  );
+  return fold('Starting point for every case', [intro.trim(), ...blocks].join('\n\n'));
 }
-
-const formatBlock = async (code) =>
-  code.startsWith('# ')
-    ? formatCase(code)
-    : (await Promise.all(code.split('\n').map(formatDefinition))).join('\n\n');
 
 // Capitalize the headings. Their anchors stay the same.
 const text = scenarios
@@ -75,10 +80,9 @@ const text = scenarios
   .replace(/^(#{2,3} )([a-z])/gm, (_, hashes, letter) => hashes + letter.toUpperCase());
 
 // Splitting on a captured group leaves the code blocks at the odd positions.
-const parts = text.split(/^```http\n([\s\S]*?)\n```$/m);
-const body = (await Promise.all(parts.map((part, i) => (i % 2 ? formatBlock(part) : part)))).join(
-  ''
-);
+const [intro, definitions, ...parts] = text.split(/^```http\n([\s\S]*?)\n```$/m);
+const cases = await Promise.all(parts.map((part, i) => (i % 2 ? formatCase(part) : part)));
+const body = [await formatStart(intro, definitions), ...cases].join('');
 
 await writeFile(target, `${page.slice(0, end)}${marker}\n\n${body}\n`);
 console.log(`${target} <- ${source} (${count} scenarios)`);
