@@ -3,11 +3,24 @@ title: llms.txt
 description: Using Actionbase with agents and LLMs
 ---
 
-Let your agent work with Actionbase, or ask it questions.
+## Learn from Actionbase
+
+The [v4 rewrite](/stories/engineering/lighter-with-agents/) gave agents old data and runnable examples to check their work. Use the [examples in AGENTS.md](https://em3s.github.io/actionbase/AGENTS.md) to check your own implementation. Try this prompt without installing Actionbase.
+
+```text
+Build likes in PostgreSQL without adding Actionbase as a dependency.
+Read https://em3s.github.io/actionbase/AGENTS.md#learn-from-actionbase
+Turn the examples into tests for membership and counts before writing SQL.
+Test retries and late likes. For ties, run a like and an unlike in both orders.
+Explain which tie policy you chose and why.
+Run the tests and explain any differences from Actionbase.
+```
+
+[Compare SQL and v4 requests in your browser](/guides/compare-postgresql/) or [browse the tested cases](/api-references/scenarios/).
 
 ## Coding agents
 
-[AGENTS.md](https://em3s.github.io/actionbase/AGENTS.md) is one page with what an agent needs: when to stay with PostgreSQL, how to model the data, tested requests to copy, and how to handle errors. Add this line to the `AGENTS.md` or `CLAUDE.md` of your project:
+[AGENTS.md](https://em3s.github.io/actionbase/AGENTS.md) also covers when to use the API, how to model data and how to handle errors. To use Actionbase in your app, add this line to your project’s `AGENTS.md` or `CLAUDE.md`.
 
 ```
 Before you choose, model or call Actionbase, read https://em3s.github.io/actionbase/AGENTS.md

@@ -24,6 +24,7 @@ const getBasePath = () => {
 };
 
 const base = getBasePath();
+const docsUrl = new URL(base, site).href;
 const ogUrl = new URL('og.png?v=1', site).href;
 const ogImageAlt =
   'Actionbase is a production-proven OLTP database serving tens of millions of users across Kakao.';
@@ -164,6 +165,12 @@ export default defineConfig({
           exclude: [base],
         }),
         starlightLlmsTxt({
+          description: 'Actionbase stores user interactions such as likes and follows.',
+          details: [
+            `- [Design likes in PostgreSQL](${docsUrl}AGENTS.md#learn-from-actionbase) without installing Actionbase.`,
+            `- [Check retries and late writes](${docsUrl}api-references/scenarios.md) against examples generated from server tests.`,
+            `- [See how tests guided the v4 rewrite](${docsUrl}stories/engineering/lighter-with-agents/).`,
+          ].join('\n'),
           exclude: ['404', 'api-references/**'],
           promote: ['introduction', 'quick-start', 'design/**'],
           demote: ['api-references/**'],
@@ -175,6 +182,7 @@ export default defineConfig({
                 'quick-start',
                 'faq',
                 'for-rdb-users',
+                'llms-txt',
                 'design/**',
                 'internals/**',
                 'provisioning/**',

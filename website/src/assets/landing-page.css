@@ -995,16 +995,23 @@ a:hover {
   font-weight: 600;
   font-size: 38px;
   margin: 0 0 14px;
+  text-wrap: balance;
 }
 .cta-inner p {
   font-size: 18px;
   color: var(--body);
   margin: 0 auto 34px;
-  max-width: 46ch;
+  max-width: 58ch;
+  line-height: 1.55;
   text-wrap: pretty;
+}
+.cta-inner p a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .cta-center {
   justify-content: center;
+  flex-wrap: wrap;
 }
 .footer {
   border-top: 1px solid var(--line-soft);
