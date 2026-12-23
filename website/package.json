@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@astrojs/starlight": "^0.36.3",
+    "@electric-sql/pglite": "^0.6.4",
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@fontsource-variable/manrope": "^5.3.2",
     "@lucide/astro": "^0.562.0",

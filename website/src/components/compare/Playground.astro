@@ -1,0 +1,228 @@
+---
+import { Play, RotateCcw } from '@lucide/astro';
+import { translate } from './translate';
+
+const examples = [
+  {
+    name: 'Count',
+    note: 'How many people like the phone? SQL counts matching rows. Actionbase keeps a count for each target.',
+    sql: `SELECT count(*)
+FROM likes
+WHERE product_id = 'phone';`,
+  },
+  {
+    name: 'Has',
+    note: 'Does Alice like the phone? Look up the same pair by primary key or by source and target.',
+    sql: `SELECT * FROM likes
+WHERE user_id = 'alice'
+  AND product_id = 'phone';`,
+  },
+  {
+    name: 'Recent',
+    note: 'What did Alice like most recently? The recent index orders her likes by descending version.',
+    sql: `SELECT product_id, version
+FROM likes WHERE user_id = 'alice'
+ORDER BY version DESC
+LIMIT 25;`,
+  },
+  {
+    name: 'Like',
+    note: 'Like the phone as Alice. Run it twice, then check Count. Each pair counts only once.',
+    sql: `INSERT INTO likes
+  (user_id, product_id, version)
+VALUES ('alice', 'phone', $version)
+ON CONFLICT (user_id, product_id)
+DO UPDATE SET version = EXCLUDED.version
+WHERE likes.version < EXCLUDED.version
+RETURNING *;`,
+  },
+  {
+    name: 'Unlike',
+    note: 'Remove Alice’s like, then check Count. Actionbase remembers the delete version. This SQL table drops the row.',
+    sql: `DELETE FROM likes
+WHERE user_id = 'alice'
+  AND product_id = 'phone'
+  AND version <= $version
+RETURNING *;`,
+  },
+];
+const panes = [
+  { name: 'PostgreSQL', mode: 'WASM', value: examples[0]!.sql },
+  { name: 'Actionbase Lite', mode: 'v4 request', value: translate(examples[0]!.sql, 4) },
+];
+---
+
+<div class="playground not-content" data-compare>
+  <div class="bar">
+    <div class="choices" role="group" aria-label="Examples">
+      {examples.map((example, i) => (
+        <button type="button" aria-pressed={i === 0} data-example={JSON.stringify(example)}>
+          {example.name}
+        </button>
+      ))}
+    </div>
+    <div class="actions">
+      <button type="button" data-reset><RotateCcw size={14} /> Reset</button>
+      <button type="button" data-both><Play size={14} /> Run both</button>
+    </div>
+  </div>
+  <p data-note>{examples[0]!.note}</p>
+  <div class="panes">
+    {panes.map(({ name, mode, value }, i) => (
+      <div class="pane">
+        <div class="bar">
+          <div><strong>{name}</strong> <small>{mode}</small></div>
+          <button type="button" data-run aria-label={`Run ${name}`}><Play size={13} /> Run</button>
+        </div>
+        <textarea aria-label={i ? 'Generated v4 request' : 'Edit SQL'} readonly={i === 1} rows="4" spellcheck="false" autocapitalize="off" autocomplete="off">{value}</textarea>
+        <pre role="status" aria-label={`${name} result`}>Ready to run</pre>
+      </div>
+    ))}
+  </div>
+  <div class="bar hint">
+    <span>Initial likes · Alice → phone, book · Bob → phone</span>
+    <span>Each side keeps its own changes until reset.</span>
+  </div>
+  <noscript>Enable JavaScript to edit and run the examples.</noscript>
+</div>
+
+<script>
+  import { runSQL, resetSQL } from './postgres';
+  import { runAPI, resetAPI } from './actionbase';
+  import { translate } from './translate';
+
+  const root = document.querySelector<HTMLElement>('[data-compare]')!;
+  const examples = root.querySelectorAll<HTMLButtonElement>('[data-example]');
+  const editors = root.querySelectorAll('textarea');
+  const results = root.querySelectorAll('pre');
+  const sql = editors[0]!;
+  const api = editors[1]!;
+  const both = root.querySelector<HTMLButtonElement>('[data-both]')!;
+  const runs = root.querySelectorAll<HTMLButtonElement>('[data-run]');
+  const note = root.querySelector<HTMLElement>('[data-note]')!;
+  let nextVersion = 4;
+
+  function refresh() {
+    for (const result of results) {
+      result.textContent = 'Ready to run';
+      result.dataset.state = '';
+    }
+    try {
+      api.value = translate(sql.value, nextVersion);
+    } catch (error) {
+      api.value = '';
+      results[1]!.textContent = error instanceof Error ? error.message : String(error);
+    }
+    both.disabled = runs[1]!.disabled = !api.value;
+    const rows = Math.min(18, Math.max(4, ...Array.from(editors, (editor) => editor.value.split('\n').length + (editor === api ? 2 : 1))));
+    sql.rows = api.rows = rows;
+  }
+
+  function select(button: HTMLButtonElement) {
+    for (const choice of examples) choice.setAttribute('aria-pressed', String(choice === button));
+    const example = JSON.parse(button.dataset.example!);
+    note.textContent = example.note;
+    sql.value = example.sql.replace('$version', String(nextVersion));
+    refresh();
+  }
+
+  sql.addEventListener('input', () => {
+    for (const choice of examples) choice.setAttribute('aria-pressed', 'false');
+    note.textContent = 'Edit SQL to update the request. Writes use a version to order changes.';
+    refresh();
+  });
+
+  async function execute(i: number) {
+    const result = results[i]!;
+    const query = editors[i]!.value;
+    result.dataset.state = '';
+    result.textContent = i ? 'Running…' : 'Running PostgreSQL…';
+    try {
+      const data = i ? runAPI(query) : await runSQL(query);
+      result.textContent = JSON.stringify(data, (_, v) => typeof v === 'bigint' ? String(v) : v, 2);
+      result.dataset.state = 'done';
+    } catch (error) {
+      result.textContent = error instanceof Error ? error.message : String(error);
+      result.dataset.state = 'error';
+    }
+  }
+
+  async function run(...indices: number[]) {
+    const controls = root.querySelectorAll<HTMLButtonElement>('button:enabled');
+    controls.forEach((control) => (control.disabled = true));
+    sql.readOnly = true;
+    try {
+      // Leave the request unchanged on retries. Only a new edit or preset uses the next version.
+      if (api.value.startsWith('POST ')) {
+        const body = JSON.parse(api.value.slice(api.value.indexOf('\n')));
+        nextVersion = Math.max(nextVersion, body.operations[0].edge.version + 1);
+      }
+      await Promise.all(indices.map(execute));
+    } finally {
+      sql.readOnly = false;
+      controls.forEach((control) => (control.disabled = false));
+    }
+  }
+
+  examples.forEach((choice) => choice.addEventListener('click', () => select(choice)));
+  runs.forEach((button, i) => button.addEventListener('click', () => run(i)));
+  both.addEventListener('click', () => run(0, 1));
+  root.querySelector('[data-reset]')!.addEventListener('click', () => {
+    resetSQL();
+    resetAPI();
+    nextVersion = 4;
+    select(examples[0]!);
+  });
+</script>
+
+<style>
+  .playground { container-type: inline-size; color: var(--sl-color-white); margin-block: 1.5rem; }
+  .bar, .choices, .actions, button { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
+  .bar { justify-content: space-between; gap: .75rem; }
+  button {
+    cursor: pointer;
+    font: 700 .875rem/1.4 var(--sl-font);
+    color: var(--sl-color-gray-2);
+    border: 1px solid transparent;
+    background: transparent;
+    border-radius: .5rem;
+    padding: .45rem .65rem;
+  }
+  button:hover, button[aria-pressed='true'] { background: var(--ab-accent-fill); color: var(--sl-color-accent-high); }
+  button[aria-pressed='true'] { border-color: var(--sl-color-accent-high); }
+  button[data-both] { background: #4b4dda; color: #fff; padding-inline: 1rem; }
+  button[data-both]:hover { background: #3e40bf; }
+  button:disabled { cursor: not-allowed; opacity: .65; }
+  p { font-size: .95rem; margin: 1rem 0; }
+  .panes { display: grid; gap: 1rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pane {
+    min-width: 0;
+    border: 1px solid var(--sl-color-hairline-light);
+    background: var(--sl-color-black);
+    border-radius: .875rem;
+  }
+  .pane .bar { padding: .6rem 1rem; }
+  [data-run] { color: var(--sl-color-accent-high); border-color: var(--sl-color-hairline-light); }
+  small, .hint { font-size: .8rem; color: var(--sl-color-gray-3); }
+  small { margin-inline-start: .3rem; }
+  .hint { margin-top: .75rem; gap: .25rem; }
+  textarea, pre {
+    font: .84rem/1.65 var(--sl-font-mono);
+    width: 100%;
+    display: block;
+    padding: 1rem;
+    border: 0;
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  textarea { word-break: break-all; background: #1b1c2b; color: #f2f3fc; resize: vertical; }
+  pre { color: var(--sl-color-gray-3); max-height: 25rem; overflow: auto; }
+  pre[data-state='done'] { color: var(--sl-color-gray-1); }
+  pre[data-state='error'] { color: var(--sl-color-red-high); }
+  @container (max-width: 40rem) {
+    .panes { grid-template-columns: minmax(0, 1fr); }
+    .choices { gap: .1rem; }
+    .choices button { padding-inline: .4rem; font-size: .8rem; }
+  }
+</style>

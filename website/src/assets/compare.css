@@ -1,0 +1,67 @@
+.main-pane:has([data-compare]) {
+  --sl-content-width: 66rem;
+}
+
+.main-pane:has([data-compare], .likes-pairs) .ab-footer {
+  margin-inline: 0;
+  padding-inline: 0;
+}
+
+.likes-pairs {
+  container-type: inline-size;
+}
+
+.likes-pairs table {
+  display: table;
+  table-layout: fixed;
+  width: 100%;
+}
+
+.likes-pairs th:first-child {
+  width: 16%;
+}
+
+.likes-pairs code {
+  background: none;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+
+.likes-pairs td {
+  vertical-align: top;
+}
+
+@container (max-width: 36rem) {
+  .likes-pairs thead {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+
+  .likes-pairs :is(table, tbody, tr, td) {
+    display: block;
+  }
+
+  .likes-pairs tr {
+    padding-block: 0.75rem;
+    border-bottom: 1px solid var(--sl-color-gray-5);
+  }
+
+  .likes-pairs td {
+    padding: 0.25rem 0;
+    border: 0;
+  }
+
+  .likes-pairs td::before {
+    display: block;
+    color: var(--sl-color-text-accent);
+    font-size: 0.85rem;
+  }
+
+  .likes-pairs td:nth-child(2)::before {
+    content: 'PostgreSQL';
+  }
+
+  .likes-pairs td:nth-child(3)::before {
+    content: 'Actionbase';
+  }
+}

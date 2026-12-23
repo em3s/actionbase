@@ -44,6 +44,11 @@ export default defineConfig({
   site,
   base,
   trailingSlash: 'always',
+  vite: {
+    // PGlite loads modules and WASM files relative to the worker bundle.
+    worker: { format: 'es' },
+    optimizeDeps: { exclude: ['@electric-sql/pglite'] },
+  },
   redirects: Object.fromEntries(
     Object.entries(redirects).map(([from, to]) => [from, withBase(to, base)])
   ),
