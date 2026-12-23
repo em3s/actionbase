@@ -34,3 +34,14 @@
   then:
     reply: {status: 204}
     queues/mails: {error: {code: not_found}}
+
+- name: an alias can be pointed at a new collection and the old one keeps its edges
+  given:
+    - {post: collections/hearts/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone}}]}}
+    - {post: collections, body: {collection: likes_v2, schema: {type: edge, source: {type: string}, target: {type: string}}}}
+    - {post: collections/likes_v2/edges, body: {operations: [{op: insert, edge: {version: 2, source: alice, target: book}}]}}
+  when: {put: aliases/hearts, body: {collection: likes_v2}}
+  then:
+    reply: {alias: hearts, collection: likes_v2, audit: {revision: 2}}
+    collections/hearts/edges?source=alice&target=phone,book: {edges: [{version: 2, target: book}]}
+    collections/likes/edges?source=alice&target=phone,book: {edges: [{version: 1, target: phone}]}

@@ -72,3 +72,12 @@
   given: []
   when: {post: "collections/likes/edges?mode=async", body: {operations: []}}
   then: {reply: {error: {code: bad_request}}}
+
+- name: a direction that is not stored is refused instead of answered with nothing
+  given:
+    - {post: collections/follows/edges, body: {operations: [{op: insert, edge: {version: 1, source: 1, target: 10}}]}}
+  when: {get: "collections/follows/indexes/close/edges?target=10"}
+  then:
+    reply: {error: {code: bad_request, message: "'follows' does not store the in direction"}}
+    collections/follows/edges/count?target=10: {error: {code: bad_request, message: "'follows' does not store the in direction"}}
+    collections/follows/edges/count?source=1: {counts: [{node: 1, count: 1}]}

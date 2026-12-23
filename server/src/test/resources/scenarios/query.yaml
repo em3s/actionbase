@@ -71,3 +71,64 @@
   when: {get: "collections/likes/edges?source=alice,bob&target=phone,cup"}
   then:
     reply: {edges: [{source: alice, target: phone}, {source: bob, target: cup}], nextCursor: null}
+
+- name: pages neither skip nor repeat edges with the same version
+  given:
+    - post: collections/likes/edges
+      body:
+        operations:
+          - {op: insert, edge: {version: 7, source: alice, target: phone}}
+          - {op: insert, edge: {version: 7, source: alice, target: cup2}}
+          - {op: insert, edge: {version: 7, source: alice, target: cup}}
+          - {op: insert, edge: {version: 7, source: alice, target: cup10}}
+          - {op: insert, edge: {version: 7, source: alice, target: cup1}}
+          - {op: insert, edge: {version: 7, source: bob, target: cup1}}
+  when: {get: "collections/likes/indexes/recent/edges?source=alice&limit=1"}
+  then:
+    reply: {edges: [{target: cup}], nextCursor: 03_________4NGN1cAA}
+    collections/likes/indexes/recent/edges?source=alice&limit=2&cursor=03_________4NGN1cAA: {edges: [{target: cup1}, {target: cup10}], nextCursor: 03_________4NGN1cDEwAA}
+    collections/likes/indexes/recent/edges?source=alice&limit=2&cursor=03_________4NGN1cDEwAA: {edges: [{target: cup2}, {target: phone}], nextCursor: null}
+
+- name: a cursor stays inside its range when read from the target
+  given:
+    - post: collections/likes/edges
+      body:
+        operations:
+          - {op: insert, edge: {version: 8, source: dave, target: phone}}
+          - {op: insert, edge: {version: 7, source: carol, target: phone}}
+          - {op: insert, edge: {version: 7, source: bob, target: phone}}
+          - {op: insert, edge: {version: 6, source: alice, target: phone}}
+  when: {get: "collections/likes/indexes/recent/edges?target=phone&range=version:eq:7&limit=1"}
+  then:
+    reply: {edges: [{source: bob}], nextCursor: 03_________4NGJvYgA}
+    collections/likes/indexes/recent/edges?target=phone&range=version:eq:7&limit=1&cursor=03_________4NGJvYgA: {edges: [{source: carol}], nextCursor: null}
+    collections/likes/indexes/recent/edges?target=phone&limit=2&cursor=03_________4NGJvYgA: {edges: [{source: carol}, {source: alice}], nextCursor: null}
+
+- name: a page that a filter empties still leads to the next one
+  given:
+    - post: collections/likes/edges
+      body:
+        operations:
+          - {op: insert, edge: {version: 3, source: alice, target: phone, properties: {price: 30}}}
+          - {op: insert, edge: {version: 2, source: alice, target: cup, properties: {price: 20}}}
+          - {op: insert, edge: {version: 1, source: alice, target: book, properties: {price: 10}}}
+  when: {get: "collections/likes/indexes/recent/edges?source=alice&filter=price:lte:10&limit=2"}
+  then:
+    reply: {edges: [], nextCursor: 03_________9NGN1cAA}
+    collections/likes/indexes/recent/edges?source=alice&filter=price:lte:10&limit=2&cursor=03_________9NGN1cAA: {edges: [{target: book}], nextCursor: null}
+
+- name: an edge moves between the groups of an index with two fields
+  given:
+    - post: collections/follows/edges
+      body:
+        operations:
+          - {op: insert, edge: {version: 1, source: 1, target: 10, properties: {close: false}}}
+          - {op: insert, edge: {version: 2, source: 1, target: 20, properties: {close: true}}}
+          - {op: insert, edge: {version: 3, source: 1, target: 30, properties: {close: false}}}
+          - {op: insert, edge: {version: 4, source: 1, target: 40, properties: {close: true}}}
+  when: {post: collections/follows/edges, body: {operations: [{op: update, edge: {version: 5, source: 1, target: 10, properties: {close: true}}}]}}
+  then:
+    reply: {results: [{status: updated, source: 1, target: 10}]}
+    collections/follows/indexes/close/edges?source=1&range=close:eq:true: {edges: [{target: 10}, {target: 40}, {target: 20}]}
+    collections/follows/indexes/close/edges?source=1&range=close:eq:false: {edges: [{target: 30}]}
+    collections/follows/indexes/close/edges?source=1&range=close:eq:true;version:lt:5: {edges: [{target: 40}, {target: 20}]}

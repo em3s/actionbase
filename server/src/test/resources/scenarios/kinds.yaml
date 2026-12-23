@@ -71,3 +71,44 @@
   when: {get: "queues/mails/partitions/0/messages"}
   then:
     reply: {messages: [{seq: -9223372036854775808, value: first}, {seq: 0, value: second}], next: 0}
+
+- name: a move that arrives late changes only the end that no newer write has set
+  given:
+    - {post: collections/orders/edges, body: {operations: [{op: insert, edge: {version: 1, id: 1, source: alice, target: phone}}]}}
+    - {post: collections/orders/edges, body: {operations: [{op: update, edge: {version: 3, id: 1, source: bob}}]}}
+  when: {post: collections/orders/edges, body: {operations: [{op: update, edge: {version: 2, id: 1, source: carol, target: cup}}]}}
+  then:
+    reply: {results: [{status: updated, id: 1}]}
+    collections/orders/edges?ids=1: {edges: [{version: 3, id: 1, source: bob, target: cup}]}
+    collections/orders/indexes/recent/edges?source=bob: {edges: [{id: 1, target: cup}]}
+    collections/orders/indexes/recent/edges?target=phone: {edges: []}
+    collections/orders/edges/count?source=alice,bob,carol: {counts: [{count: 0}, {count: 1}, {count: 0}]}
+    collections/orders/edges/count?target=phone,cup: {counts: [{count: 0}, {count: 1}]}
+
+- name: a multi edge is deleted by its id alone and leaves the others
+  given:
+    - {post: collections/orders/edges, body: {operations: [{op: insert, edge: {version: 1, id: 1, source: alice, target: phone}}, {op: insert, edge: {version: 1, id: 2, source: alice, target: phone}}]}}
+  when: {post: collections/orders/edges, body: {operations: [{op: delete, edge: {version: 2, id: 1}}, {op: delete, edge: {version: 2, id: 1}}]}}
+  then:
+    reply: {results: [{status: deleted, id: 1}, {status: idle, id: 1}]}
+    collections/orders/edges?ids=1,2: {edges: [{id: 2, source: alice, target: phone}]}
+    collections/orders/indexes/recent/edges?source=alice: {edges: [{id: 2}]}
+    collections/orders/indexes/recent/edges?target=phone: {edges: [{id: 2}]}
+    collections/orders/edges/count?source=alice: {counts: [{count: 1}]}
+    collections/orders/edges/count?target=phone: {counts: [{count: 1}]}
+
+- name: commit removes every message with the given seq and none after it
+  given:
+    - {post: queues/mails/messages, body: {messages: [{key: alice, seq: 1, value: a}, {key: alice, seq: 2, value: b}, {key: bob, seq: 2, value: b}, {key: alice, seq: 3, value: c}]}}
+  when: {delete: "queues/mails/partitions/0/messages?until=2"}
+  then:
+    reply: {deleted: 3}
+    queues/mails/partitions/0/messages: {messages: [{seq: 3, value: c}], next: 3}
+
+- name: a poll that has caught up with until is empty and stays where it was
+  given:
+    - {post: queues/mails/messages, body: {messages: [{key: alice, seq: 1, value: a}, {key: alice, seq: 2, value: b}, {key: alice, seq: 3, value: c}]}}
+  when: {get: "queues/mails/partitions/0/messages?after=2&until=2"}
+  then:
+    reply: {messages: [], next: 2}
+    queues/mails/partitions/0/messages?after=1&until=2: {messages: [{seq: 2, value: b}], next: 2}

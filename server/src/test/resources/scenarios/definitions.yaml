@@ -45,3 +45,14 @@ hearts:
 mails:
   post: queues
   body: {queue: mails, partitions: 1}
+follows:
+  post: collections
+  body:
+    collection: follows
+    schema:
+      type: edge
+      direction: out
+      source: {type: long}
+      target: {type: long}
+      properties: [{name: close, type: boolean}]
+      indexes: [{name: close, fields: [{name: close, order: asc}, {name: version, order: desc}]}]
