@@ -5,7 +5,15 @@ description: Decide if you need Actionbase next to PostgreSQL, and try it one re
 
 **If one PostgreSQL instance is enough, use PostgreSQL. Actionbase is built for what comes next.**
 
-Actionbase works next to your relational database (RDB). It does not replace it. The examples use PostgreSQL, but the steps are the same for others.
+When you launch a shop, a `likes` table in PostgreSQL is a good place to start. You can join likes to products to show a shopper’s favorites and update a like and its count in one transaction.
+
+As the shop grows, shoppers want their latest likes and every product page needs a count. Indexes on both sides or a counter table may be enough. If reads can lag a little, try a replica or cache popular counts.
+
+**Would you shard the database just for likes?** Shard by user and each shopper’s list is in one place, but a product’s likes can span many shards. Shard by product and the same problem moves to the shopper’s list.
+
+If the rest of the shop runs well, [compare one read in Actionbase](#evaluate-one-read), such as the product count, before you split the database. If [rebuilding counts](/guides/decide-on-bulk-loads/) slows down live traffic, include a rebuild in the comparison.
+
+There’s no fixed traffic threshold. Moving reads leaves every write on the PostgreSQL primary. If writes are already the bottleneck, the extra work of copying changes can make things worse.
 
 ## Decide
 
@@ -98,7 +106,7 @@ curl 'http://localhost:8080/v4/databases/demo/collections/likes/indexes/recent/e
 | Work                | What you run today                              | One more server and storage, the copy job, and checks that both agree                                                         |
 | Security            | Roles and passwords                             | No authentication. Keep it on a private network or behind a gateway                                                           |
 
-There are no published speed or cost numbers for v4 yet. The [benchmarks](/operations/benchmarks/) are from older versions. Compare the two with your own data and load.
+The [benchmarks](/operations/benchmarks/) are from older versions. Compare the two with your own data and load. Include the cost of keeping the copy up to date.
 
 ## Evaluate one read
 
@@ -112,6 +120,8 @@ Take the read that hurts the most, such as the like count on the product page. P
 6. **Keep it or drop it.** If it does not reach the goal, turn off the flag and delete the copy. Nothing else has changed.
 
 Then look at the next read. It may not need to move.
+
+[KakaoTalk Friends](/stories/use-cases/kakaotalk-friends/) took this approach with MySQL. It kept writes on the existing MySQL shards and streamed changes to Actionbase to serve new queries.
 
 ### The outbox
 

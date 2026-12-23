@@ -32,24 +32,24 @@ const collection = 'localhost:8080/v4/databases/demo/collections/likes';
 const path = [
   {
     n: '1',
-    label: 'Measure in PostgreSQL',
-    desc: 'Find the read that is slow under real load.',
+    label: 'Measure as traffic grows',
+    desc: 'Is counting likes slowing down your product page?',
     code: `EXPLAIN (ANALYZE, BUFFERS)
 SELECT count(*) FROM likes
 WHERE product_id = 'phone';`,
   },
   {
     n: '2',
-    label: 'Fix it there first',
-    desc: 'Try an index, a counter table, a replica or a cache.',
+    label: 'Try an index first',
+    desc: 'If the page is fast enough again, stop here.',
     code: `CREATE INDEX CONCURRENTLY
   likes_by_product
   ON likes (product_id);`,
   },
   {
     n: '3',
-    label: 'Evaluate that one read',
-    desc: 'Still the bottleneck? Copy only that relation, and compare.',
+    label: 'Compare one read',
+    desc: 'Still slow? Copy likes to Actionbase and compare counts.',
     code: `curl '${collection}/edges/count?target=phone'`,
   },
 ];
@@ -192,7 +192,7 @@ const highlight = (code: string) =>
       </section>
       <section class="section path">
         <div class="section-head">
-          <h2>Keep PostgreSQL. Move one read at a time.</h2>
+          <h2>Start with a likes table in PostgreSQL</h2>
         </div>
         <div class="steps">
           {
@@ -211,7 +211,7 @@ const highlight = (code: string) =>
           }
         </div>
         <p class="quickstart-more">
-          PostgreSQL stays the source of truth. See <a href={`${base}for-rdb-users/`}>how to decide</a>, with the trade-offs in consistency, failures and cost, and what changes if you must <a href={`${base}guides/decide-on-bulk-loads/`}>reload everything in a fixed time</a>.
+          Considering sharding just for likes? <a href={`${base}for-rdb-users/`}>Try Actionbase alongside PostgreSQL</a>. If the hard part is <a href={`${base}guides/decide-on-bulk-loads/`}>rebuilding counts under live traffic</a>, test that too.
         </p>
       </section>
       <DemoSection />
