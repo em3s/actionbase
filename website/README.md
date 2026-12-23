@@ -14,7 +14,7 @@ Deployed to **[https://kakao.github.io/actionbase/](https://kakao.github.io/acti
 
 ## Update the API Scenarios page
 
-`src/content/docs/api-references/scenarios.md` is a committed copy of `server/build/scenarios.md`, which the server tests write when every scenario passes. After running them, copy the new scenarios in:
+`src/content/docs/api-references/scenarios.md` is a committed, formatted copy of `server/build/scenarios.md`, which the server tests write when every scenario passes. After running them, copy the new scenarios in:
 
 ```bash
 npm run sync:scenarios

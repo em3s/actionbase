@@ -1,6 +1,4 @@
 ---
-import logoLight from '../assets/logo-light.svg?url';
-import logoDark from '../assets/logo-dark.svg?url';
 import { Check, Copy, Moon, Sun } from '@lucide/astro';
 import HeroArt from '../components/landing/HeroArt.astro';
 import DemoSection from '../components/landing/DemoSection.astro';
@@ -104,10 +102,7 @@ curl '${collection}/edges/count?target=phone'`,
     <div class="page">
       <a class="skip-link" href="#main">Skip to content</a>
       <nav class="nav">
-        <a class="brand" href={`${base}`}>
-          <img class="brand-logo brand-logo-light" src={logoLight} alt="Actionbase" width="170" height="26" />
-          <img class="brand-logo brand-logo-dark" src={logoDark} alt="Actionbase" width="170" height="26" />
-        </a>
+        <a class="brand wordmark" href={`${base}`} translate="no">actionbase</a>
         <div class="nav-links">
           <a class="nav-text-link" href={`${base}introduction/`}>Docs</a>
           <a class="nav-text-link nav-stories" href={`${base}stories/`}>Stories</a>

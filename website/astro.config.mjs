@@ -74,11 +74,6 @@ export default defineConfig({
     }),
     starlight({
       title: 'Actionbase',
-      logo: {
-        light: '/src/assets/logo-light.svg',
-        dark: '/src/assets/logo-dark.svg',
-        replacesTitle: true,
-      },
       lastUpdated: true,
       editLink: {
         baseUrl: 'https://github.com/kakao/actionbase/edit/main/website/',
@@ -136,6 +131,7 @@ export default defineConfig({
       ],
       components: {
         Head: './src/components/Head.astro',
+        SiteTitle: './src/components/SiteTitle.astro',
         PageSidebar: './src/components/PageSidebar.astro',
         ThemeSelect: './src/components/ThemeSelect.astro',
         Footer: './src/components/Footer.astro',

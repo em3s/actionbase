@@ -1,6 +1,7 @@
 @import '@fontsource-variable/cormorant';
 @import '@fontsource-variable/manrope';
 @import '@fontsource-variable/jetbrains-mono';
+@import './wordmark.css';
 
 :root {
   --sl-color-white: #ecedf6;
@@ -199,8 +200,4 @@ html {
 }
 .right-sidebar {
   border-inline-start: 0 !important;
-}
-.site-title img {
-  height: 26px !important;
-  width: auto !important;
 }

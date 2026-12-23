@@ -1,3 +1,5 @@
+@import '@fontsource-variable/manrope';
+
 :root {
   --ink: #1c1e21;
   --soft: #65686c;
@@ -112,14 +114,9 @@ header a[aria-current] {
 }
 
 .brand {
-  display: flex;
-  gap: 8px;
   color: var(--ink);
-  font-weight: 700;
-}
-
-.brand img {
-  width: 20px;
+  font: 800 22px/1.2 'Manrope Variable', system-ui, sans-serif;
+  letter-spacing: -0.03em;
 }
 
 .me {
