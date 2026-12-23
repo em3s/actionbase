@@ -31,3 +31,21 @@ To keep data in memory instead, set the storage type.
 ```bash
 docker run -p 8080:8080 -e ACTIONBASE_STORAGE_TYPE=memory ghcr.io/kakao/actionbase:standalone
 ```
+
+## Redis
+
+Build the Redis image from the repository root.
+
+```bash
+docker build -f docker/standalone/Dockerfile --build-arg STORAGE=redis -t actionbase:redis .
+```
+
+Run it with the URL of your Redis server.
+
+```bash
+docker run -p 8080:8080 -e ACTIONBASE_STORAGE_OPTIONS_URL=redis://redis.example.com:6379 actionbase:redis
+```
+
+The URL is required. Without it, the server uses the SlateDB default, `file:///data`, and fails to start. The host must be reachable from the container, where `localhost` is the container itself.
+
+Redis stores only immutable edges and queues.
