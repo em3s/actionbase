@@ -52,6 +52,18 @@ curl --json '{"operations": [{"op": "insert", "edge":
 curl '${collection}/edges/count?target=phone'`,
   },
 ];
+
+// Display only: indent the JSON bodies and split out tokens to color. Copy still uses `code` as written.
+const tokens = ['', 'tok-key', 'tok-string', 'tok-number', 'tok-url'];
+const highlight = (code: string) =>
+  code
+    .replace(/(?<=--json ')[^']+/g, (body) =>
+      // Keep objects with a single plain field on one line.
+      JSON.stringify(JSON.parse(body), null, 2).replace(/\{\s+("\w+": "\w+")\s+\}/g, '{$1}'),
+    )
+    .split(/("\w+")(?=:)|("\w+")|(?<=: )(\d+)|( +'?localhost:\S+)/)
+    .map((text, i) => ({ text, token: tokens[i % tokens.length] }))
+    .filter(({ text }) => text);
 ---
 
 <!doctype html>
@@ -214,7 +226,7 @@ curl '${collection}/edges/count?target=phone'`,
                     </button>
                   </div>
                   <div class="code-wrap">
-                    <pre class="code">{s.code}</pre>
+                    <pre class="code">{highlight(s.code).map(({ text, token }) => (token ? <span class={token}>{text}</span> : text))}</pre>
                   </div>
                 </div>
               ))
