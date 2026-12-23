@@ -919,6 +919,19 @@ a:hover {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.tok-key {
+  color: var(--accent-2);
+}
+.tok-string {
+  color: var(--out-ok);
+}
+.tok-number {
+  color: var(--out-err);
+}
+/* Break inside a long URL rather than before it, so its indent stays on the same line. */
+.tok-url {
+  word-break: break-all;
+}
 .copy-code {
   margin-left: auto;
   display: inline-flex;
