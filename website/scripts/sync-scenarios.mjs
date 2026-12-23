@@ -10,6 +10,7 @@
 
 import { existsSync } from 'fs';
 import { readFile, writeFile } from 'fs/promises';
+import { format } from 'prettier';
 
 const source = process.argv[2] ?? '../server/build/scenarios.md';
 const target = 'src/content/docs/api-references/scenarios.md';
@@ -29,13 +30,55 @@ const page = await readFile(target, 'utf8');
 const end = page.indexOf(marker);
 if (end === -1) throw new Error(`${target} has no marker line: ${marker}`);
 
-const body = scenarios
+// Prettier keeps every number and string as written. JSON.parse would round large longs.
+const pretty = async (json) =>
+  (await format(json, { parser: 'json', printWidth: 72, tabWidth: 2 })).trim();
+
+const fence = (lines) => ['```http wrap', ...lines, '```'].join('\n');
+
+// Put the method and path, the status, and each JSON body on lines of their own.
+async function formatLine(line) {
+  if (line.startsWith('# ')) return [line];
+  const [, request, status, json] = line.match(/^(?:([A-Z]+ \S+)|(\d{3}))(?: (\{.*\}))?$/) ?? [];
+  if (!request && !status) throw new Error(`Unexpected line in ${source}: ${line}`);
+  return [...(status ? ['', status] : [request]), ...(json ? [await pretty(json)] : [])];
+}
+
+// One block for each given, when and then.
+async function formatCase(code) {
+  const steps = code.split(/\n(?=# )/);
+  const blocks = steps.map(async (step) =>
+    fence((await Promise.all(step.split('\n').map(formatLine))).flat())
+  );
+  return (await Promise.all(blocks)).join('\n\n');
+}
+
+// One collapsible block for each definition, named after what it creates.
+async function formatDefinition(line) {
+  const [, kind, name] = line.match(/\{"(collection|alias|queue)":"([^"]+)"/) ?? [];
+  if (!name) throw new Error(`Unexpected definition in ${source}: ${line}`);
+  const type = line.match(/"schema":\{"type":"(\w+)"/)?.[1];
+  const summary = `<code>${name}</code> ${type ? `${type} ` : ''}${kind}`;
+  const code = fence(await formatLine(line));
+  return `<details>\n<summary>${summary}</summary>\n\n${code}\n\n</details>`;
+}
+
+const formatBlock = async (code) =>
+  code.startsWith('# ')
+    ? formatCase(code)
+    : (await Promise.all(code.split('\n').map(formatDefinition))).join('\n\n');
+
+// Capitalize the headings. Their anchors stay the same.
+const text = scenarios
   .slice(title.length)
   .trim()
-  // Capitalize the headings. Their anchors stay the same.
-  .replace(/^(#{2,3} )([a-z])/gm, (_, hashes, letter) => hashes + letter.toUpperCase())
-  // Requests are one long line each, so wrap them instead of scrolling.
-  .replace(/^```http$/gm, '```http wrap');
+  .replace(/^(#{2,3} )([a-z])/gm, (_, hashes, letter) => hashes + letter.toUpperCase());
+
+// Splitting on a captured group leaves the code blocks at the odd positions.
+const parts = text.split(/^```http\n([\s\S]*?)\n```$/m);
+const body = (await Promise.all(parts.map((part, i) => (i % 2 ? formatBlock(part) : part)))).join(
+  ''
+);
 
 await writeFile(target, `${page.slice(0, end)}${marker}\n\n${body}\n`);
 console.log(`${target} <- ${source} (${count} scenarios)`);
