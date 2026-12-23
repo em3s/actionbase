@@ -7,6 +7,13 @@ on:
       - v4
     paths:
       - "website/**"
+      - "server/**"
+      - "engine/**"
+      - "codec/**"
+      - "log-*/**"
+      - "gradle/**"
+      - "gradle.properties"
+      - "*.gradle.kts"
       - ".github/workflows/deploy-website.yml"
   workflow_dispatch:
 
@@ -36,6 +43,18 @@ jobs:
       - name: Install dependencies
         working-directory: ./website
         run: npm ci
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Test the server and sync the scenarios
+        run: ./gradlew :server:test --rerun :server:syncScenarios
 
       - name: Build
         working-directory: ./website

@@ -14,7 +14,9 @@ A server can keep two logs. Both are off by default, and you can turn on either 
 | Covers   | Every operation that passes the check | The same, except for immutable edges and queues |
 | Good for | Replay, recovery, `async` writes      | Search, analytics, caches                       |
 
-If the WAL cannot be written, the request fails and nothing is stored. If the CDC cannot be written, the item is an `error` although its change is stored.
+If the WAL cannot be written, the request fails and no edge or vertex is stored. Some of its records may be in the WAL, though, and a replay applies them. The same goes for a write that was logged and then failed with `error`.
+
+If the CDC cannot be written, the item is an `error` although its change is stored. A retry then records `idle`, with the new state in `after`. So a consumer should follow `after`, not only `status`.
 
 ## Records
 
@@ -94,7 +96,7 @@ For the kind `vertex`, use `/vertices`. For a queue, put its name in `{collectio
 - **`edge`, `multiEdge`, `vertex`**: any order works, and so does sending twice. The version decides. Only an insert and a delete with the same version must keep their order. In another order a count row of 0 may be left or missing, but every query returns the same.
 - **`immutableEdge` and queues**: keep the order of each `source`, because a delete must come after its insert. A range delete or a commit is in the WAL as one `delete` per row. A message keeps its partition and `id`, so a replay does not add messages.
 
-To rebuild a storage, create the same definitions first and replay the WAL. The CDC works too, but it has no immutable edges.
+To rebuild a storage, create the same definitions first and replay the WAL from its first record. If old records have expired, the rebuild is not complete. The CDC works too, but it has no immutable edges.
 
 ### Apply async writes
 
@@ -109,7 +111,7 @@ The queue is the WAL by default. To keep it apart, set `actionbase.async`. Then 
 
 ## Configure
 
-`actionbase.wal`, `actionbase.cdc` and `actionbase.async` each take a `type` and `options`. They can go to different places, whatever the storage is. Kafka and S2 are in every image, HBase only in the HBase image.
+`actionbase.wal`, `actionbase.cdc` and `actionbase.async` each take a `type` and `options`. They can go to different places, whatever the storage is. Kafka and S2 are in every image, HBase only in the one built for HBase.
 
 In Kafka and S2, records of the same key keep their order. The key is the edge or vertex, and for immutable edges the `source`.
 
@@ -129,6 +131,7 @@ actionbase:
     options:
       topic: actionbase-cdc
       bootstrap.servers: kafka1.example.com:9092
+      max.block.ms: 10000
       delivery.timeout.ms: 30000
       request.timeout.ms: 10000
   async:
@@ -138,7 +141,7 @@ actionbase:
       bootstrap.servers: kafka1.example.com:9092
 ```
 
-Set `delivery.timeout.ms` for the CDC to about 30 seconds. A write waits for the CDC while it holds its lock, and a lock is cleared after 60 seconds. Kafka's default of 120 seconds is longer than that, so another write could get in.
+Keep `max.block.ms` and `delivery.timeout.ms` for the CDC well below 60 seconds together. A write waits for the CDC while it holds its lock, and a lock is cleared after 60 seconds. Kafka's defaults are 60 and 120 seconds, so another write could get in.
 
 ### HBase
 

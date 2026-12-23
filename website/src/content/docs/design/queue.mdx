@@ -31,7 +31,7 @@ The number of partitions is fixed when the queue is made. The default is 30, whi
 
 1. **Poll** a partition. You get a batch and `next`, the last `seq` in it.
 2. **Process** the batch.
-3. **Commit** with `until` set to `next`. Every message up to it is deleted.
+3. **Commit** with `until` set to `next`. Every message up to it is deleted, whether you have seen it or not.
 
 If a consumer stops before the commit, the next poll returns the same messages. So each message is delivered **at least once**, and processing must be safe to repeat.
 
@@ -40,16 +40,17 @@ Use **one consumer per partition**. Two would delete each other's work.
 ## Good to know
 
 - You choose `seq`. If it is a due time, poll with `until` set to now to get only what is due.
+- A commit also deletes messages that were sent after your poll with a `seq` up to `until`. So send a `seq` greater than those already polled, such as the current time or a due time in the future.
 - Keep `seq` close to unique in a partition. If a batch ends between messages with the same `seq`, a commit also deletes the ones you have not seen.
 - Queues write to the WAL, but not to the CDC.
 
 | Use                                  | Fits                                      |
 | ------------------------------------ | ----------------------------------------- |
-| Reminders and delayed work           | Yes                                       |
+| Reminders and delayed work           | Yes, if nothing is sent already due       |
 | A log per partition with one reader  | Yes. Commit is how you clean up           |
 | A work queue with an ack per message | No. There is no ack, retry or dead letter |
 
 ## Next steps
 
 - [Queue API](/api-references/queue/): requests and responses
-- [Storage Backends](/design/storage-backends/): Redis is enough for queues
+- [Storage Backends](/design/storage-backends/): choose where the messages are kept

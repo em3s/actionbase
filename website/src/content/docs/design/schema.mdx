@@ -36,7 +36,7 @@ An index keeps the edges of a node in order. List the fields you select by first
 
 This index answers "the red things alice liked, newest first". A scan always names its index. Each index adds one row per edge and direction, so keep only those you read.
 
-A new index has only the edges written after it was added.
+A new index has only the edges written after it was added. To change the fields of an index, add one with a new name. Rows are found by the index name, so reusing it mixes old rows with new ones.
 
 ## Immutable edges
 
@@ -51,7 +51,7 @@ A [queue](/design/queue/) is made of immutable edges.
 
 ## Aliases
 
-Give your app an alias instead of the collection's name. You can later point the alias at a new collection without a change in the app.
+Give your app an alias instead of the collection's name. You can later point the alias at a new collection without a change in the app. With several servers, they switch within a minute, not all at once.
 
 ## Next steps
 

@@ -24,7 +24,7 @@ Follows, likes and related items look different, but they are stored and read th
 
 ## State and events
 
-A write is an **event**: "alice liked the phone at 100". The database keeps the **state**: "alice likes the phone". Each event carries a `version`, normally the time it happened, and the largest version wins. So the state comes out right even if events arrive late or twice. See [Mutation](/design/mutation/).
+A write is an **event**: "alice liked the phone at 100". The database keeps the **state**: "alice likes the phone". Each event carries a `version`, normally the time it happened, and the largest version wins. So the state comes out right even if events arrive late or twice, as long as each action has its own `version`. See [Mutation](/design/mutation/).
 
 ## Three reads
 

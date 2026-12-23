@@ -16,10 +16,11 @@ To look up how the API behaves in one exact case, see [API Scenarios](/api-refer
 
 ## Follow along
 
-The pages tell one story: alice likes a phone in a shop. Start an empty server, then run every request from top to bottom, page by page in the order above. You will get the responses shown here. Our tests run these same pages against a real server.
+The pages tell one story: alice likes a phone in a shop. Start an empty server, then run every request from top to bottom, page by page in the order above. You will get the responses shown here, except for times and message ids. The first list also shows `demo`, a database our tests make before this story. Our tests run these same pages against a real server. Build it from a checkout of the v4 source:
 
 ```bash
-docker run -p 8080:8080 ghcr.io/kakao/actionbase:standalone
+docker build -f docker/standalone/Dockerfile -t actionbase:standalone .
+docker run -p 127.0.0.1:8080:8080 actionbase:standalone
 ```
 
 The requests use `curl --json`, which needs curl 7.82 or later. It sends a `POST` with `Content-Type: application/json`.
@@ -49,9 +50,11 @@ A server belongs to one [tenant](/design/storage-backends/#tenants), fixed in it
 | `X-Actor-ID`   | Who is calling. Kept in `audit` and in the [logs](/operations/wal-cdc/). | `anonymous`      |
 | `X-Request-ID` | An ID to trace the call. Kept in the logs.                               | A generated ULID |
 
+The server does not check who sends them.
+
 ## Authentication
 
-There is none. Anyone who can reach the server can read and write. Put it on a private network or behind a gateway.
+There is none. Anyone who can reach the server can read and write, and see `/actuator` on the same port. Put it on a private network or behind a gateway.
 
 ## Errors
 
@@ -72,13 +75,14 @@ HTTP/1.1 404 Not Found
 | Status | `code`                   | When                                                                      |
 | ------ | ------------------------ | ------------------------------------------------------------------------- |
 | 400    | `bad_request`            | The request does not fit the API or the schema. Nothing is written.       |
-| 404    | `not_found`              | The database, collection, index or path does not exist.                   |
+| 404    | `not_found`              | The database, collection, alias, queue, index or path does not exist.     |
 | 405    | `method_not_allowed`     | The path does not take this method.                                       |
 | 409    | `conflict`               | The name is taken, or the definition is inactive, active or still in use. |
+| 413    | `content_too_large`      | The body is over 256 KiB. Send fewer operations at a time.                |
 | 415    | `unsupported_media_type` | The body is not sent as JSON.                                             |
 | 500    | `internal_server_error`  | The server or the storage failed.                                         |
 | 503    | `service_unavailable`    | Another definition change held the lock for 5 seconds. Try again.         |
 
-Unknown fields in a body are an error, so typos do not pass silently.
+Unknown fields in a body are an error, so typos do not pass silently. Unknown query parameters are ignored, except when you [delete a range](/api-references/mutation/#delete-a-range), which refuses them.
 
 A write to edges or vertices can also fail for one item only. See [Results](/api-references/mutation/#results).

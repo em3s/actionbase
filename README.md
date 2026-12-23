@@ -3,21 +3,45 @@
 **One database for user interactions: follows, likes, recent views, related items.**<br />
 **Counts and indexes are ready when you write. Reads are simple lookups.**
 
-[![CI](https://img.shields.io/github/actions/workflow/status/kakao/actionbase/continuous-integration.yml?label=ci&style=flat-square)](https://github.com/kakao/actionbase/actions/workflows/continuous-integration.yml) [![Release](https://img.shields.io/github/v/release/kakao/actionbase?label=release&style=flat-square)](https://github.com/kakao/actionbase/releases) [![License](https://img.shields.io/badge/license-Apache%202.0-blue?style=flat-square)](https://opensource.org/licenses/Apache-2.0) [![Docs](https://img.shields.io/badge/docs-kakao.github.io%2Factionbase-green?style=flat-square)](https://kakao.github.io/actionbase/)
+[![CI](https://img.shields.io/github/actions/workflow/status/em3s/actionbase/continuous-integration.yml?branch=v4&label=ci&style=flat-square)](https://github.com/em3s/actionbase/actions/workflows/continuous-integration.yml?query=branch%3Av4) [![Release](https://img.shields.io/badge/preview-v4--preview.1-orange?style=flat-square)](https://github.com/em3s/actionbase/releases/tag/v4-preview.1) [![License](https://img.shields.io/badge/license-Apache%202.0-blue?style=flat-square)](https://opensource.org/licenses/Apache-2.0) [![Docs](https://img.shields.io/badge/docs-em3s.github.io%2Factionbase-green?style=flat-square)](https://em3s.github.io/actionbase/)
 
-[Documentation](https://kakao.github.io/actionbase/) | [API](https://kakao.github.io/actionbase/api-references/) | [Migrate to v4](https://kakao.github.io/actionbase/operations/migrate-to-v4/) | [Why we built this](https://github.com/kakao/actionbase/issues/358) | [Production stories](https://kakao.github.io/actionbase/stories/)
+[Documentation](https://em3s.github.io/actionbase/) | [API](https://em3s.github.io/actionbase/api-references/) | [Migrate to v4](https://em3s.github.io/actionbase/operations/migrate-to-v4/) | [Why we built this](https://github.com/kakao/actionbase/issues/358) | [Production stories](https://em3s.github.io/actionbase/stories/)
+
+This is a preview of v4, developed in [em3s/actionbase](https://github.com/em3s/actionbase/tree/v4), a fork of the original [kakao/actionbase](https://github.com/kakao/actionbase).
+
+## Do you need it?
+
+> If one PostgreSQL instance is enough, use PostgreSQL.<br />
+> Actionbase is built for what comes next.
+
+PostgreSQL is the default. Look at Actionbase when a service you already run has a relation read, such as a like count, that is still the bottleneck after you tuned it. Then:
+
+1. Keep PostgreSQL as the source of truth.
+2. Copy that one relation to Actionbase.
+3. Compare the answers, the latency and the cost under your own load.
+4. Switch that one read, or drop the copy.
+
+[For RDB Users](https://em3s.github.io/actionbase/for-rdb-users/) has the SQL next to the API calls, and the trade-offs. Must you reload whole relations in a fixed time? See [when PostgreSQL is still enough](https://em3s.github.io/actionbase/guides/decide-on-bulk-loads/). v4 has no bulk loader.
 
 ## Why
 
-Likes and follows look simple. At scale, teams keep rebuilding the same counters, caches and indexes for them. Actionbase does it once, for one shape: **who** did **what** to which **target**. It has served over a million requests per minute at Kakao, in the versions before v4 and on HBase.
+Likes and follows look simple. At scale, teams keep rebuilding the same counters, caches and indexes for them. Actionbase does it once, for one shape: **who** did **what** to which **target**.
+
+Versions before v4 have run in production at Kakao for years, on HBase. Their [numbers](https://em3s.github.io/actionbase/operations/benchmarks/) are not v4 numbers: v4 has not been measured yet.
 
 v4 is a smaller rewrite. It keeps the stored rows, and needs one storage and nothing else.
 
 ## Quick start
 
-```bash
-docker run -p 8080:8080 ghcr.io/kakao/actionbase:standalone
+With `curl`, and Java 25 or Docker:
+
+```sh
+curl -fsSLO https://github.com/em3s/actionbase/releases/download/v4-preview.1/try-v4.sh && bash try-v4.sh
 ```
+
+It starts the `v4-preview.1` server on `localhost:8080`, then writes and reads a first edge. Data is in memory, and the last line printed is the command that stops the server. The [Quick Start](https://em3s.github.io/actionbase/quick-start/) has more, such as another port or a build from source.
+
+Then try it by hand, with `curl` 7.82 or later:
 
 ```bash
 API=http://localhost:8080/v4/databases
@@ -36,9 +60,7 @@ curl "$API/shop/collections/likes/edges?source=alice&target=phone"   # does alic
 curl "$API/shop/collections/likes/edges/count?target=phone"          # how many people do?
 ```
 
-More in the [Quick Start](https://kakao.github.io/actionbase/quick-start/).
-
-Working with a coding agent? Point it at [`AGENTS.md`](https://kakao.github.io/actionbase/AGENTS.md). It helps the agent decide if Actionbase fits, and model the data.
+Working with a coding agent? Point it at [`AGENTS.md`](https://em3s.github.io/actionbase/AGENTS.md). It helps the agent decide if Actionbase fits, and model the data.
 
 ## What it does
 
@@ -47,18 +69,18 @@ Working with a coding agent? Point it at [`AGENTS.md`](https://kakao.github.io/a
 - **Queue**: send, poll and commit messages in partitions.
 - **Log**: send every write (WAL) and change (CDC) to Kafka, HBase or S2, if you want.
 
-It does not do general graph queries, analytics or transactions across edges. If a single database handles your load, that is the better choice.
+It does not do general graph queries, analytics or transactions across edges. It has no authentication, so keep it on a private network or behind a gateway.
 
 ## Pick a storage
 
-| Storage | For                                         |
-| ------- | ------------------------------------------- |
-| HBase   | Large services with many servers            |
-| SlateDB | One server, on local disk or object storage |
-| Redis   | Append-only edges and queues                |
-| Memory  | Tests and trials                            |
+| Storage | For                                           |
+| ------- | --------------------------------------------- |
+| HBase   | Large services with many servers              |
+| SlateDB | One server, on local disk or object storage   |
+| Redis   | Many servers on one Redis, data in its memory |
+| Memory  | Tests and trials                              |
 
-See [Storage Backends](https://kakao.github.io/actionbase/design/storage-backends/).
+See [Storage Backends](https://em3s.github.io/actionbase/design/storage-backends/).
 
 ## Code
 
@@ -73,7 +95,7 @@ See [Storage Backends](https://kakao.github.io/actionbase/design/storage-backend
 
 ## Contribute
 
-See the [Contributing Guide](CONTRIBUTING.md) and the [Roadmap](ROADMAP.md). For questions and ideas, open an [issue](https://github.com/kakao/actionbase/issues).
+See the [Contributing Guide](CONTRIBUTING.md) and the [Roadmap](ROADMAP.md). For questions and ideas, open an [issue](https://github.com/em3s/actionbase/issues).
 
 There is also a talk: [Actionbase at if(kakaoAI) 2024](https://www.youtube.com/watch?v=8-hVAFVHISE) (YouTube, Korean).
 

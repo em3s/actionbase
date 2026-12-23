@@ -44,7 +44,7 @@ This holds for vertices too. Immutable edges are never merged.
 | `POST .../edges`                                            | `POST .../edges`                                  |
 | `POST .../edges/sync`                                       | `POST .../edges?mode=sync`                        |
 | `POST .../multi-edges`, `POST .../multi-edges/sync`         | The same as for edges                             |
-| `POST .../vertices`, `POST .../vertices/sync`               | `POST .../vertices`                               |
+| `POST .../vertices`, `POST .../vertices/sync`               | `POST .../vertices`, with `?mode=sync` for `sync` |
 | `GET .../edges/get?source=a&target=b`, `POST .../edges/get` | `GET .../edges?source=a&target=b`                 |
 | `GET .../multi-edges/ids`, `POST .../multi-edges/ids`       | `GET .../edges?ids=1,2`, `POST .../edges/find`    |
 | `GET .../vertices/get`                                      | `GET .../vertices?ids=a,b`                        |
@@ -83,11 +83,13 @@ For queues, `...` stands for `/queue/v1/namespaces/{namespace}/queues/{queue}` i
 |                     | `ranges`, `filters`               | `range`, `filter`, with the same `field:op:value` |
 |                     | `storage: "datastore://ns/table"` | `storage: "ns.table"` (default `<tenant>.data`)   |
 
+A queue poll without a `limit` reads 25 messages, not 100.
+
 All fixed values are in lower case now, such as `out`, `desc` and `created`. Errors have [one shape](/api-references/#errors).
 
 ## Steps
 
-You need the v4 [CLI](/operations/cli/) and the HBase image of v4.
+You need the v4 [CLI](/operations/cli/) and a v4 image [built for HBase](/design/storage-backends/). Data can stay only in HBase: moving to another storage is not part of these steps.
 
 1. **Export** the definitions. This only reads from v3.
 
@@ -95,7 +97,7 @@ You need the v4 [CLI](/operations/cli/) and the HBase image of v4.
    actionbase metadata export --from http://old-server:8080 > metadata.yaml
    ```
 
-   What v4 cannot hold is listed on standard error: groups, caches, prepared queries, and names that v4 refuses. Settle these before you go on.
+   What v4 cannot hold is listed on standard error: groups, caches, prepared queries, tables that are not in HBase, and names that v4 refuses. Settle these before you go on.
 
 2. **Try** the whole move on a test cluster, with the apps on the v4 API.
 

@@ -14,14 +14,13 @@ Deployed to **[https://kakao.github.io/actionbase/](https://kakao.github.io/acti
 
 ## Update the API Scenarios page
 
-`src/content/docs/api-references/scenarios.md` is a committed, formatted copy of `server/build/scenarios.md`, which the server tests write when every scenario passes. After running them, copy the new scenarios in:
+`src/content/docs/api-references/scenarios.md` is made from the real requests and replies of the server tests. After `npm install` here, one command from the repository root runs the tests and updates the page:
 
 ```bash
-npm run sync:scenarios
+./gradlew :server:syncScenarios
 ```
 
+- Every deployment runs it too, so the site shows the scenarios of the deployed commit. If a test fails or a scenario is missing, nothing is deployed.
+- The committed page is for local previews and may be older than the site. The site is public, so read the diff before you commit it.
 - The frontmatter and introduction, everything above the marker line, are kept. Edit them by hand.
-- If `server/build/scenarios.md` does not exist, the page stays as it is.
-- To use a file from somewhere else, pass its path: `npm run sync:scenarios -- path/to/scenarios.md`.
-
-The site is public, so read the diff before you commit it. The build uses only the committed copy, so CI does not need a JVM.
+- To use a file from somewhere else, run `npm run sync:scenarios -- path/to/scenarios.md` here.

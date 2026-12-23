@@ -13,12 +13,15 @@ You will run a small social app and see the API call behind every click. It has 
 - **Likes**: like a post and see who else did
 - **Feed**: read posts from the people you follow
 
-You need Docker and a web browser.
+You need Docker, a web browser and a checkout of the v4 source.
 
 ## 1. Start the app
 
+Run this from the root of the checkout. The first build takes a few minutes.
+
 ```bash
-docker run -p 8080:8080 ghcr.io/kakao/actionbase:standalone
+docker build -f docker/standalone/Dockerfile -t actionbase:standalone .
+docker run -p 127.0.0.1:8080:8080 actionbase:standalone
 ```
 
 Open `http://localhost:8080/social.html`. The app is on the left. The **API calls** panel is on the right. Open any call there to see it as curl, with its response.
@@ -210,6 +213,6 @@ Post text and images are not in Actionbase. The app keeps them itself, as you wo
 
 - Change **You are** at the top right to see the app as someone else.
 - Unlike a post, then reload the page. The count stays right.
-- Read the code in [`guides/src/social.tsx`](https://github.com/kakao/actionbase/blob/main/guides/src/social.tsx).
+- Read the code in `guides/src/social.tsx`.
 
 Next, [build a commerce app with live counters](/guides/build-your-commerce-app-with-live-fomo-counters/).

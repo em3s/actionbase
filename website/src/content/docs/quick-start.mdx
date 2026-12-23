@@ -3,15 +3,37 @@ title: Quick Start
 description: Run Actionbase and try it in minutes
 ---
 
-You need Docker and `curl` 7.82 or later.
+One PostgreSQL is still the first choice. Try Actionbase when a relation read is the bottleneck after tuning, or when [full reloads](/guides/decide-on-bulk-loads/) miss their time window.
 
 ## Start
 
-```bash
-docker run -p 8080:8080 ghcr.io/kakao/actionbase:standalone
+On macOS or Linux, with `curl` and either Java 25 or a running Docker:
+
+```sh
+curl -fsSLO https://github.com/em3s/actionbase/releases/download/v4-preview.1/try-v4.sh && bash try-v4.sh
 ```
 
-One container is all there is: a server that stores its data with [SlateDB](https://slatedb.io) on local disk. Use another terminal for the rest.
+It downloads the `v4-preview.1` server (about 70 MB), checks it and starts it. Then it writes, reads and counts a first like, in a database named `try`. The goal is a minute, but your network and machine decide.
+
+- **The server keeps running** at `http://localhost:8080`, open only to your machine. The last line printed is the command that stops it.
+- **Data is in memory.** It is gone when the server stops.
+- **Port 8080 is taken?** Run `PORT=18080 bash try-v4.sh`, and use that port below.
+
+<details>
+<summary>Build it from source instead</summary>
+
+This needs Git and Java 25. The first build takes minutes.
+
+```sh
+git clone --depth 1 --branch v4-preview.1 https://github.com/em3s/actionbase.git
+cd actionbase
+./gradlew :server:bootJar
+JAR=$(ls server/build/libs/server-*.jar | grep -v plain) bash dev/try-v4.sh
+```
+
+</details>
+
+The rest is by hand, in a database of its own. It needs `curl` 7.82 or later for `--json`.
 
 ## Define
 

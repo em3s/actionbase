@@ -1,21 +1,153 @@
 ---
 title: For RDB Users
-description: Understanding Actionbase from a relational database perspective
+description: Decide if you need Actionbase next to PostgreSQL, and try it one read at a time
 ---
 
-Actionbase works next to your relational database (RDB). It does not replace it.
+**If one PostgreSQL instance is enough, use PostgreSQL. Actionbase is built for what comes next.**
 
-## Why
+Actionbase works next to your relational database (RDB). It does not replace it. The examples use PostgreSQL, but the steps are the same for others.
 
-As a service grows, a few tables grow faster than the rest: likes, recent views, follows. Then come shard keys, queries across shards, and caches that drift. Actionbase takes over those tables. It keeps counts and indexes with each write, on storage that can scale out.
+## Decide
 
-## When it fits
+| What you see                                                            | Do this                                                 |
+| ----------------------------------------------------------------------- | ------------------------------------------------------- |
+| A new service, or no slow read yet                                      | Use PostgreSQL                                          |
+| A slow read without the right index                                     | Add the index                                           |
+| A count that reads many rows                                            | Try a counter table                                     |
+| Too many reads for one instance, and old answers are fine               | Try a read replica or a cache                           |
+| The read needs joins, or a transaction with other tables                | Stay on PostgreSQL                                      |
+| A get, count or scan of one relation is still the bottleneck under load | [Evaluate Actionbase](#evaluate-one-read) for that read |
 
-- Interaction tables make up most of your data
-- Queries on them list or count relations
-- Sharding them has become painful
+Measure before you decide. `pg_stat_statements` shows which queries take the most time, and `EXPLAIN` shows why:
 
-Keep domain data and transactions in the RDB. Move only the tables that hurt.
+```sql
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT count(*) FROM likes WHERE product_id = 'phone';
+```
+
+## The same reads
+
+A table of likes, with an index for each side:
+
+```sql
+CREATE TABLE likes (
+  user_id    text        NOT NULL,
+  product_id text        NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, product_id)
+);
+CREATE INDEX likes_by_user ON likes (user_id, created_at DESC);
+CREATE INDEX likes_by_product ON likes (product_id);
+```
+
+As a collection, it has this schema:
+
+```json
+{
+  "type": "edge",
+  "source": { "type": "string", "description": "user_id" },
+  "target": { "type": "string", "description": "product_id" },
+  "properties": [{ "name": "created_at", "type": "long" }],
+  "indexes": [{ "name": "recent", "fields": [{ "name": "created_at", "order": "desc" }] }]
+}
+```
+
+The source and the target identify an edge, like the primary key above. If one user can have the same product many times, use a [multi edge](/api-references/metadata/#multi-edge), which has an `id`.
+
+**Get**: does alice like the phone?
+
+```sql
+SELECT 1 FROM likes WHERE user_id = 'alice' AND product_id = 'phone';
+```
+
+```bash
+curl 'http://localhost:8080/v4/databases/demo/collections/likes/edges?source=alice&target=phone'
+```
+
+**Count**: how many people like the phone? PostgreSQL counts the rows on each read. Actionbase reads one number that each write keeps up to date, as a counter table would.
+
+```sql
+SELECT count(*) FROM likes WHERE product_id = 'phone';
+```
+
+```bash
+curl 'http://localhost:8080/v4/databases/demo/collections/likes/edges/count?target=phone'
+```
+
+**Scan**: what did bob like, newest first? Both read an index in order.
+
+```sql
+SELECT product_id, created_at FROM likes
+WHERE user_id = 'bob' ORDER BY created_at DESC LIMIT 25;
+```
+
+```bash
+curl 'http://localhost:8080/v4/databases/demo/collections/likes/indexes/recent/edges?source=bob&limit=25'
+```
+
+## What you trade
+
+|                     | PostgreSQL                                      | With Actionbase next to it                                                                                                    |
+| ------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Transactions        | Across rows and tables                          | None across edges, or between the two databases                                                                               |
+| Reads after a write | Current on the primary, may be late on replicas | Current once Actionbase applied the write. The copy is late by the time it takes to get there                                 |
+| Counts              | Exact, but each read counts the rows            | Kept by each write. On HBase, a failed write can be half stored, and a retry [may not repair it](/operations/hbase/#failures) |
+| Failures            | One system to watch and recover                 | Two systems. The copy can stop or fall behind, so you need a way back to SQL                                                  |
+| Servers             | A primary, and replicas if you add them         | Many with HBase or Redis, one with SlateDB. See [Storage Backends](/design/storage-backends/)                                 |
+| Storage             | Each row and its indexes                        | A second copy: a state row, and index and count rows for each side                                                            |
+| Work                | What you run today                              | One more server and storage, the copy job, and checks that both agree                                                         |
+| Security            | Roles and passwords                             | No authentication. Keep it on a private network or behind a gateway                                                           |
+
+There are no published speed or cost numbers for v4 yet. The [benchmarks](/operations/benchmarks/) are from older versions. Compare the two with your own data and load.
+
+## Evaluate one read
+
+Take the read that hurts the most, such as the like count on the product page. PostgreSQL stays the source of truth all the way.
+
+1. **Set a goal.** Write down the latency, the load and the monthly cost of this read today, and what would make the move worth it.
+2. **Send new writes.** Save each change to an outbox table in the same transaction as the like. A worker sends it to Actionbase and marks it done when its `status` is not `error`.
+3. **Copy the old rows.** Insert them with `version` 1, below the version of any new write. An old row then never undoes a newer change.
+4. **Compare.** For part of the traffic, run both reads and log the differences. Users still get the answer from PostgreSQL.
+5. **Switch the read.** Put it behind a flag, and raise the share step by step. Stop Actionbase once on purpose, and see that the way back to SQL works.
+6. **Keep it or drop it.** If it does not reach the goal, turn off the flag and delete the copy. Nothing else has changed.
+
+Then look at the next read. It may not need to move.
+
+### The outbox
+
+```sql
+CREATE TABLE likes_outbox (
+  id         bigint GENERATED ALWAYS AS IDENTITY (START WITH 2) PRIMARY KEY,
+  op         text   NOT NULL,
+  user_id    text   NOT NULL,
+  product_id text   NOT NULL,
+  created_at timestamptz
+);
+```
+
+A like changes both tables, or neither:
+
+```sql
+WITH liked AS (
+  INSERT INTO likes (user_id, product_id) VALUES ('alice', 'phone')
+  ON CONFLICT DO NOTHING
+  RETURNING user_id, product_id, created_at
+)
+INSERT INTO likes_outbox (op, user_id, product_id, created_at)
+SELECT 'insert', user_id, product_id, created_at FROM liked;
+```
+
+The worker sends the `id` as `version`, and `created_at` in milliseconds:
+
+```bash
+curl --json '{
+  "operations": [
+    {"op": "insert", "edge": {"version": 2, "source": "alice", "target": "phone", "properties": {"created_at": 1766400000000}}}
+  ]
+}' http://localhost:8080/v4/databases/demo/collections/likes/edges
+```
+
+An unlike works the same way, with `DELETE ... RETURNING` and the `op` `delete`. The [largest version wins](/design/mutation/#versions-decide), so the worker can send a change twice or out of order. On HBase, log each `error` and check that edge and its count, because a retry [may not repair it](/operations/hbase/#failures).
 
 ## In familiar words
 
@@ -31,44 +163,8 @@ Keep domain data and transactions in the RDB. Move only the tables that hurt.
 | `WHERE`                  | `range` on an index, `filter` on the rest       |
 | Transaction              | None across edges. Each edge is safe on its own |
 
-## Map a table
-
-```sql
-CREATE TABLE user_product_wish (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    user_id VARCHAR(255),
-    product_id VARCHAR(255),
-    created_at TIMESTAMP,
-    visibility VARCHAR(50)
-);
-```
-
-becomes a collection with this schema:
-
-```json
-{
-  "type": "edge",
-  "source": { "type": "string", "description": "user_id" },
-  "target": { "type": "string", "description": "product_id" },
-  "properties": [
-    { "name": "created_at", "type": "long" },
-    { "name": "visibility", "type": "string" }
-  ],
-  "indexes": [
-    { "name": "recent", "fields": [{ "name": "created_at", "order": "desc" }] },
-    {
-      "name": "by_visibility",
-      "fields": [{ "name": "visibility" }, { "name": "created_at", "order": "desc" }]
-    }
-  ]
-}
-```
-
-The `id` column is gone, because the source and the target identify an edge. If one user can have the same product many times, use a [multi edge](/api-references/metadata/#multi-edge), which has an `id`.
-
-The indexes work from both sides: the wishes of a user, and the users who wish for a product.
-
 ## Next steps
 
+- [Quick Start](/quick-start/): start a server and try the three reads
 - [Schema](/design/schema/): define your edges
-- [Quick Start](/quick-start/): try it in minutes
+- [Mutation](/design/mutation/): how versions, retries and locks work

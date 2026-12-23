@@ -41,13 +41,13 @@ HTTP/1.1 200 OK
 }
 ```
 
-| Operation | What it does                                                                       |
-| --------- | ---------------------------------------------------------------------------------- |
-| `insert`  | Creates the edge, or changes it if it is there. Needs every required property.     |
-| `update`  | Changes the edge if it is there. It does not create one.                           |
-| `delete`  | Removes the edge. Only the key and `version` matter, except for an immutable edge. |
+| Operation | What it does                                                                                            |
+| --------- | ------------------------------------------------------------------------------------------------------- |
+| `insert`  | Creates the edge, or changes it if it is there. Needs every required property.                          |
+| `update`  | Changes the edge if it is there. It does not create one, but a later insert keeps its newer properties. |
+| `delete`  | Removes the edge. Only the key and `version` matter, except for an immutable edge.                      |
 
-`insert` and `update` change only the properties you send. What you leave out stays as it is, and a `null` clears it. A deleted edge has no properties left, so inserting it again starts empty.
+`insert` and `update` change only the properties you send. What you leave out stays as it is, and a `null` clears it. A delete clears the properties, so inserting the edge again starts empty.
 
 The whole request is checked first. If one operation is wrong, the answer is `400` and nothing is written.
 
@@ -61,10 +61,10 @@ There is one result per operation, in the same order.
 | `updated` | The edge changed.                                                                                 |
 | `deleted` | The edge was there. Now it is not.                                                                |
 | `idle`    | Nothing to see changed. The write was a repeat, or came too late.                                 |
-| `queued`  | The write is only in the WAL. See [Mode](#mode-and-lock).                                         |
+| `queued`  | The write is only in the WAL or the async queue. See [Mode](#mode-and-lock).                      |
 | `error`   | This write failed, or waited 5 seconds for a lock. `error` says why. Other items may have worked. |
 
-The HTTP status is `200` even when an item has `error`, so check each result. It is safe to send a failed write again with the same `version`.
+The HTTP status is `200` even when an item has `error`, so check each result. Send a failed write again with the same `version`. An `error` can come after a part was stored, and on HBase a retry [may not complete it](/operations/hbase/#failures).
 
 ## Version
 
@@ -212,7 +212,7 @@ HTTP/1.1 200 OK
 
 ### Delete a range
 
-Remove old rows from the start of a scan. It takes `source` or `target`, `range` and `limit` as [Scan](/api-references/query/#scan) does.
+Remove old rows from the start of a scan. It takes `source` or `target`, `range` and `limit` as [Scan](/api-references/query/#scan) does. It takes no other query parameter: if you send one, such as `filter` or `cursor`, the request is refused with `400` and nothing is deleted.
 
 ```bash
 curl -X DELETE 'http://localhost:8080/v4/databases/shop/collections/views/indexes/recent/edges?source=alice&range=created_at:lte:300'
@@ -226,7 +226,7 @@ HTTP/1.1 200 OK
 }
 ```
 
-One call deletes at most `limit` rows (default 25, up to 1000). Call again until `deleted` is smaller than `limit`.
+One call deletes at most `limit` rows (default 25, up to 1000). Call again until `deleted` is smaller than `limit`. If a call fails, some rows may be gone already, and it is safe to call again.
 
 ## Mode and lock
 
