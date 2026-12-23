@@ -5,9 +5,9 @@ sidebar:
   order: 5
 ---
 
-Each title is one rule of the v4 API. Open a case to see it with real requests and replies: `# given` sets up, `# when` is the request, and `# then` checks the result.
+Open an example to see the setup (`# given`), the request (`# when`) and the checks (`# then`). Expected errors are grouped at the end.
 
-**Jump to:** [Bad requests](#a-bad-request-is-refused-with-a-reason-and-changes-nothing) · [Definitions](#definitions-change-safely) · [Edges, vertices and queues](#each-kind-follows-its-own-rules) · [Queries](#queries-show-what-was-written) · [Versions](#the-highest-version-wins)
+**Jump to:** [Versions](#the-highest-version-wins) · [Queries](#queries-show-what-was-written) · [Edges, vertices and queues](#each-kind-follows-its-own-rules) · [Definitions](#definitions-change-safely) · [Bad requests](#a-bad-request-is-refused-with-a-reason-and-changes-nothing)
 
 **Plain Markdown:** [scenarios.md](/api-references/scenarios.md)
 
@@ -132,12 +132,25 @@ POST /v4/databases/shop/collections
 
 </details>
 
-## A bad request is refused with a reason and changes nothing
+## The highest version wins
 
-### One wrong type refuses the whole request
+### The same like sent twice counts once
 
 <details>
-<summary><code>POST /collections/likes/edges</code> → 400 Bad Request</summary>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 100, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+```
 
 ```http wrap
 # when
@@ -146,27 +159,1111 @@ POST /v4/databases/shop/collections/likes/edges
   "operations": [
     {
       "op": "insert",
-      "edge": { "version": 1, "source": "alice", "target": "cup" }
-    },
+      "edge": { "version": 100, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+
+200
+{
+  "results": [
+    { "status": "idle", "source": "alice", "target": "phone" }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?target=phone
+
+200
+{ "counts": [{ "node": "phone", "count": 1 }] }
+```
+
+</details>
+
+### An unlike that arrives late is ignored
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 300, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "delete",
+      "edge": { "version": 200, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+
+200
+{
+  "results": [
+    { "status": "idle", "source": "alice", "target": "phone" }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
+
+200
+{
+  "edges": [
+    {
+      "version": 300,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 1 }] }
+```
+
+</details>
+
+### An update changes only the properties it is given
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
     {
       "op": "insert",
       "edge": {
-        "version": 1,
+        "version": 100,
         "source": "alice",
         "target": "phone",
-        "properties": { "price": "cheap" }
+        "properties": { "price": 10, "memo": "gift" }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "update",
+      "edge": {
+        "version": 200,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 12 }
       }
     }
   ]
 }
 
-400
+200
 {
-  "error": {
-    "code": "bad_request",
-    "message": "'price' must be long, got 'cheap'"
-  }
+  "results": [
+    { "status": "updated", "source": "alice", "target": "phone" }
+  ]
 }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
+
+200
+{
+  "edges": [
+    {
+      "version": 200,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": 12, "memo": "gift" }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice
+
+200
+{
+  "edges": [
+    {
+      "version": 200,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": 12, "memo": "gift" }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+</details>
+
+### An insert over an edge keeps the properties it is not given and clears a null
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 100,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 10, "memo": "gift" }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 200,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": null }
+      }
+    }
+  ]
+}
+
+200
+{
+  "results": [
+    { "status": "updated", "source": "alice", "target": "phone" }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
+
+200
+{
+  "edges": [
+    {
+      "version": 200,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": null, "memo": "gift" }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 1 }] }
+```
+
+</details>
+
+### An insert that arrives late fills only what no newer write has set
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 200,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 12 }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 100,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 10, "memo": "gift" }
+      }
+    }
+  ]
+}
+
+200
+{
+  "results": [
+    { "status": "updated", "source": "alice", "target": "phone" }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
+
+200
+{
+  "edges": [
+    {
+      "version": 200,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": 12, "memo": "gift" }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+</details>
+
+### An unlike removes the edge from gets, indexes and counts
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 100, "source": "alice", "target": "phone" }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 100, "source": "alice", "target": "book" }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "delete",
+      "edge": { "version": 200, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+
+200
+{
+  "results": [
+    { "status": "deleted", "source": "alice", "target": "phone" }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
+
+200
+{ "edges": [], "nextCursor": null }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice
+
+200
+{
+  "edges": [
+    {
+      "version": 100,
+      "source": "alice",
+      "target": "book",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 1 }] }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?target=phone
+
+200
+{ "counts": [{ "node": "phone", "count": 0 }] }
+```
+
+</details>
+
+### A higher version can like again after an unlike
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 100,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "memo": "old" }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "delete",
+      "edge": { "version": 200, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 300, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+
+200
+{
+  "results": [
+    { "status": "created", "source": "alice", "target": "phone" }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
+
+200
+{
+  "edges": [
+    {
+      "version": 300,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 1 }] }
+```
+
+</details>
+
+### Operations on one edge in one request apply in order
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 100,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 10 }
+      }
+    },
+    {
+      "op": "update",
+      "edge": {
+        "version": 200,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 12 }
+      }
+    },
+    {
+      "op": "delete",
+      "edge": { "version": 300, "source": "alice", "target": "phone" }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 100, "source": "bob", "target": "phone" }
+    }
+  ]
+}
+
+200
+{
+  "results": [
+    { "status": "created", "source": "alice", "target": "phone" },
+    { "status": "updated", "source": "alice", "target": "phone" },
+    { "status": "deleted", "source": "alice", "target": "phone" },
+    { "status": "created", "source": "bob", "target": "phone" }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?target=phone
+
+200
+{ "counts": [{ "node": "phone", "count": 1 }] }
+```
+
+</details>
+
+### An unlike that arrives before its like still removes it
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "delete",
+      "edge": { "version": 200, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 100,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 10 }
+      }
+    }
+  ]
+}
+
+200
+{
+  "results": [
+    { "status": "idle", "source": "alice", "target": "phone" }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
+
+200
+{ "edges": [], "nextCursor": null }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice
+
+200
+{ "edges": [], "nextCursor": null }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 0 }] }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?target=phone
+
+200
+{ "counts": [{ "node": "phone", "count": 0 }] }
+```
+
+</details>
+
+### An unlike that arrives after a newer like clears only the older properties
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 100,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 10, "memo": "old" }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 300,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 12 }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "delete",
+      "edge": { "version": 200, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+
+200
+{
+  "results": [
+    { "status": "updated", "source": "alice", "target": "phone" }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
+
+200
+{
+  "edges": [
+    {
+      "version": 300,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": 12, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/cheap/edges?target=phone
+
+200
+{
+  "edges": [
+    {
+      "version": 300,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": 12, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 1 }] }
+```
+
+</details>
+
+### An update that arrives before its insert is kept
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "update",
+      "edge": {
+        "version": 200,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 12 }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 100,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 10, "memo": "gift" }
+      }
+    }
+  ]
+}
+
+200
+{
+  "results": [
+    { "status": "created", "source": "alice", "target": "phone" }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice
+
+200
+{
+  "edges": [
+    {
+      "version": 200,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": 12, "memo": "gift" }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?target=phone
+
+200
+{ "counts": [{ "node": "phone", "count": 1 }] }
+```
+
+</details>
+
+### A changed index value leaves no old row in either direction, even when it is sent again
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 100,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 10 }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "update",
+      "edge": {
+        "version": 300,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 30 }
+      }
+    },
+    {
+      "op": "update",
+      "edge": {
+        "version": 300,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 30 }
+      }
+    },
+    {
+      "op": "update",
+      "edge": {
+        "version": 200,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 20 }
+      }
+    }
+  ]
+}
+
+200
+{
+  "results": [
+    { "status": "updated", "source": "alice", "target": "phone" },
+    { "status": "idle", "source": "alice", "target": "phone" },
+    { "status": "idle", "source": "alice", "target": "phone" }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice
+
+200
+{
+  "edges": [
+    {
+      "version": 300,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": 30, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/cheap/edges?target=phone
+
+200
+{
+  "edges": [
+    {
+      "version": 300,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": 30, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice
+
+200
+{
+  "edges": [
+    {
+      "version": 300,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": 30, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 1 }] }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?target=phone
+
+200
+{ "counts": [{ "node": "phone", "count": 1 }] }
+```
+
+</details>
+
+### Ids with colons stay separate edges in one request
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 100, "source": "a:b", "target": "c" }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 200, "source": "a", "target": "b:c" }
+    }
+  ]
+}
+
+200
+{
+  "results": [
+    { "status": "created", "source": "a:b", "target": "c" },
+    { "status": "created", "source": "a", "target": "b:c" }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges?source=a:b&target=c
+
+200
+{
+  "edges": [
+    {
+      "version": 100,
+      "source": "a:b",
+      "target": "c",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges?source=a&target=b:c
+
+200
+{
+  "edges": [
+    {
+      "version": 200,
+      "source": "a",
+      "target": "b:c",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=a:b
+
+200
+{ "counts": [{ "node": "a:b", "count": 1 }] }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=a
+
+200
+{ "counts": [{ "node": "a", "count": 1 }] }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?target=c
+
+200
+{ "counts": [{ "node": "c", "count": 1 }] }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?target=b:c
+
+200
+{ "counts": [{ "node": "b:c", "count": 1 }] }
+```
+
+</details>
+
+### An old like sent again does not undo an unlike
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 100, "source": "alice", "target": "phone" }
+    },
+    {
+      "op": "delete",
+      "edge": { "version": 200, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 100, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+
+200
+{
+  "results": [
+    { "status": "idle", "source": "alice", "target": "phone" }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
+
+200
+{ "edges": [], "nextCursor": null }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?target=phone
+
+200
+{ "edges": [], "nextCursor": null }
 ```
 
 ```http wrap
@@ -179,10 +1276,27 @@ GET /v4/databases/shop/collections/likes/edges/count?source=alice
 
 </details>
 
-### A wrong value in a request is named
+### A second unlike is idle but still holds back older likes
 
 <details>
-<summary><code>POST /collections/likes/edges</code> → 400 Bad Request</summary>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 100, "source": "alice", "target": "phone" }
+    },
+    {
+      "op": "delete",
+      "edge": { "version": 200, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+```
 
 ```http wrap
 # when
@@ -190,52 +1304,293 @@ POST /v4/databases/shop/collections/likes/edges
 {
   "operations": [
     {
-      "op": "upsert",
-      "edge": { "version": 1, "source": "alice", "target": "phone" }
+      "op": "delete",
+      "edge": { "version": 400, "source": "alice", "target": "phone" }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 300, "source": "alice", "target": "phone" }
     }
   ]
 }
 
-400
+200
 {
-  "error": {
-    "code": "bad_request",
-    "message": "'operations.op' cannot be 'upsert'"
-  }
+  "results": [
+    { "status": "idle", "source": "alice", "target": "phone" },
+    { "status": "idle", "source": "alice", "target": "phone" }
+  ]
 }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
+
+200
+{ "edges": [], "nextCursor": null }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?target=phone
+
+200
+{ "counts": [{ "node": "phone", "count": 0 }] }
 ```
 
 </details>
 
-### A missing field in a request is named
+### Of a like and an unlike with the same version the last to arrive wins
 
 <details>
-<summary><code>POST /collections/likes/edges</code> → 400 Bad Request</summary>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
 
 ```http wrap
 # when
 POST /v4/databases/shop/collections/likes/edges
 {
   "operations": [
-    { "op": "insert", "edge": { "source": "alice", "target": "phone" } }
+    {
+      "op": "insert",
+      "edge": { "version": 100, "source": "alice", "target": "phone" }
+    },
+    {
+      "op": "delete",
+      "edge": { "version": 100, "source": "alice", "target": "phone" }
+    },
+    {
+      "op": "delete",
+      "edge": { "version": 100, "source": "alice", "target": "cup" }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 100, "source": "alice", "target": "cup" }
+    }
   ]
 }
 
-400
+200
 {
-  "error": {
-    "code": "bad_request",
-    "message": "'operations.edge.version' is missing or has the wrong shape"
-  }
+  "results": [
+    { "status": "created", "source": "alice", "target": "phone" },
+    { "status": "deleted", "source": "alice", "target": "phone" },
+    { "status": "idle", "source": "alice", "target": "cup" },
+    { "status": "created", "source": "alice", "target": "cup" }
+  ]
 }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice
+
+200
+{
+  "edges": [
+    {
+      "version": 100,
+      "source": "alice",
+      "target": "cup",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 1 }] }
 ```
 
 </details>
 
-### An object is not a string
+### An update alone does not create an edge
 
 <details>
-<summary><code>POST /collections/likes/edges</code> → 400 Bad Request</summary>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "update",
+      "edge": {
+        "version": 100,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 10 }
+      }
+    }
+  ]
+}
+
+200
+{
+  "results": [
+    { "status": "idle", "source": "alice", "target": "phone" }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
+
+200
+{ "edges": [], "nextCursor": null }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice
+
+200
+{ "edges": [], "nextCursor": null }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?target=phone
+
+200
+{ "counts": [{ "node": "phone", "count": 0 }] }
+```
+
+</details>
+
+### An update after an unlike does not bring the edge back
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 100, "source": "alice", "target": "phone" }
+    },
+    {
+      "op": "delete",
+      "edge": { "version": 200, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "update",
+      "edge": {
+        "version": 300,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 12 }
+      }
+    }
+  ]
+}
+
+200
+{
+  "results": [
+    { "status": "idle", "source": "alice", "target": "phone" }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
+
+200
+{ "edges": [], "nextCursor": null }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/cheap/edges?target=phone
+
+200
+{ "edges": [], "nextCursor": null }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 0 }] }
+```
+
+</details>
+
+### A like between an unlike and a later update shows the update
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 100,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "memo": "old" }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "delete",
+      "edge": { "version": 200, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+```
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "update",
+      "edge": {
+        "version": 400,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 12 }
+      }
+    }
+  ]
+}
+```
 
 ```http wrap
 # when
@@ -245,32 +1600,759 @@ POST /v4/databases/shop/collections/likes/edges
     {
       "op": "insert",
       "edge": {
-        "version": 1,
-        "source": { "name": "alice" },
-        "target": "phone"
+        "version": 300,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 10 }
       }
     }
   ]
 }
 
-400
+200
 {
-  "error": {
-    "code": "bad_request",
-    "message": "'source' must be string, got '{name=alice}'"
-  }
+  "results": [
+    { "status": "created", "source": "alice", "target": "phone" }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
+
+200
+{
+  "edges": [
+    {
+      "version": 400,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": 12, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice
+
+200
+{
+  "edges": [
+    {
+      "version": 400,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": 12, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?target=phone
+
+200
+{ "counts": [{ "node": "phone", "count": 1 }] }
+```
+
+</details>
+
+### A late unlike removes an edge that was only updated since
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 100, "source": "alice", "target": "phone" }
+    },
+    {
+      "op": "update",
+      "edge": {
+        "version": 300,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 12 }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "delete",
+      "edge": { "version": 200, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+
+200
+{
+  "results": [
+    { "status": "deleted", "source": "alice", "target": "phone" }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
+
+200
+{ "edges": [], "nextCursor": null }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice
+
+200
+{ "edges": [], "nextCursor": null }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 0 }] }
+```
+
+</details>
+
+### Writes that arrive newest first end in the same state
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 300,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "memo": "new" }
+      }
+    },
+    {
+      "op": "delete",
+      "edge": { "version": 200, "source": "alice", "target": "phone" }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 100,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 10, "memo": "old" }
+      }
+    }
+  ]
+}
+
+200
+{
+  "results": [
+    { "status": "created", "source": "alice", "target": "phone" },
+    { "status": "idle", "source": "alice", "target": "phone" },
+    { "status": "idle", "source": "alice", "target": "phone" }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
+
+200
+{
+  "edges": [
+    {
+      "version": 300,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": null, "memo": "new" }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?target=phone
+
+200
+{
+  "edges": [
+    {
+      "version": 300,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": null, "memo": "new" }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 1 }] }
+```
+
+</details>
+
+### Updates to different properties both count in any order
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 100,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 10, "memo": "old" }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "update",
+      "edge": {
+        "version": 300,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "memo": "new" }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "update",
+      "edge": {
+        "version": 200,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 20, "memo": "late" }
+      }
+    }
+  ]
+}
+
+200
+{
+  "results": [
+    { "status": "updated", "source": "alice", "target": "phone" }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
+
+200
+{
+  "edges": [
+    {
+      "version": 300,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": 20, "memo": "new" }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice
+
+200
+{
+  "edges": [
+    {
+      "version": 300,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": 20, "memo": "new" }
+    }
+  ],
+  "nextCursor": null
 }
 ```
 
 </details>
 
-### A property outside the schema is refused
+### A cleared property is not filled again by an older write
 
 <details>
-<summary><code>POST /collections/likes/edges</code> → 400 Bad Request</summary>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 100,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 10 }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "update",
+      "edge": {
+        "version": 300,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": null }
+      }
+    }
+  ]
+}
+```
 
 ```http wrap
 # when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "update",
+      "edge": {
+        "version": 200,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 20 }
+      }
+    }
+  ]
+}
+
+200
+{
+  "results": [
+    { "status": "idle", "source": "alice", "target": "phone" }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
+
+200
+{
+  "edges": [
+    {
+      "version": 300,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&range=price:gte:0
+
+200
+{ "edges": [], "nextCursor": null }
+```
+
+</details>
+
+### An update without properties still raises the version
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 100,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 10 }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 150, "source": "alice", "target": "cup" }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "update",
+      "edge": { "version": 200, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+
+200
+{
+  "results": [
+    { "status": "updated", "source": "alice", "target": "phone" }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice
+
+200
+{
+  "edges": [
+    {
+      "version": 200,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": 10, "memo": null }
+    },
+    {
+      "version": 150,
+      "source": "alice",
+      "target": "cup",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 2 }] }
+```
+
+</details>
+
+### Results keep the order of the request when edges are mixed
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 100, "source": "alice", "target": "phone" }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 100, "source": "bob", "target": "cup" }
+    },
+    {
+      "op": "delete",
+      "edge": { "version": 200, "source": "alice", "target": "phone" }
+    },
+    {
+      "op": "update",
+      "edge": {
+        "version": 200,
+        "source": "bob",
+        "target": "cup",
+        "properties": { "price": 5 }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 300, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+
+200
+{
+  "results": [
+    { "status": "created", "source": "alice", "target": "phone" },
+    { "status": "created", "source": "bob", "target": "cup" },
+    { "status": "deleted", "source": "alice", "target": "phone" },
+    { "status": "updated", "source": "bob", "target": "cup" },
+    { "status": "created", "source": "alice", "target": "phone" }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=alice,bob
+
+200
+{
+  "counts": [
+    { "node": "alice", "count": 1 },
+    { "node": "bob", "count": 1 }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?target=phone,cup
+
+200
+{
+  "counts": [
+    { "node": "phone", "count": 1 },
+    { "node": "cup", "count": 1 }
+  ]
+}
+```
+
+</details>
+
+### A write without a lock gives the same result
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges?lock=false
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 200,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 10 }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges?lock=false
+{
+  "operations": [
+    {
+      "op": "delete",
+      "edge": { "version": 100, "source": "alice", "target": "phone" }
+    },
+    {
+      "op": "update",
+      "edge": {
+        "version": 300,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 12 }
+      }
+    }
+  ]
+}
+
+200
+{
+  "results": [
+    { "status": "idle", "source": "alice", "target": "phone" },
+    { "status": "updated", "source": "alice", "target": "phone" }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice
+
+200
+{
+  "edges": [
+    {
+      "version": 300,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": 12, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 1 }] }
+```
+
+</details>
+
+### Versions below zero are ordered like any other
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": -9223372036854775808,
+        "source": "alice",
+        "target": "phone"
+      }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": -5, "source": "alice", "target": "cup" }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "delete",
+      "edge": { "version": -10, "source": "alice", "target": "phone" }
+    },
+    {
+      "op": "delete",
+      "edge": { "version": -10, "source": "alice", "target": "cup" }
+    }
+  ]
+}
+
+200
+{
+  "results": [
+    { "status": "deleted", "source": "alice", "target": "phone" },
+    { "status": "idle", "source": "alice", "target": "cup" }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice
+
+200
+{
+  "edges": [
+    {
+      "version": -5,
+      "source": "alice",
+      "target": "cup",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 1 }] }
+```
+
+</details>
+
+## Queries show what was written
+
+### The next page continues after the last one
+
+<details>
+<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
 POST /v4/databases/shop/collections/likes/edges
 {
   "operations": [
@@ -279,389 +2361,831 @@ POST /v4/databases/shop/collections/likes/edges
       "edge": {
         "version": 1,
         "source": "alice",
+        "target": "book",
+        "properties": { "price": 10 }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 2,
+        "source": "alice",
+        "target": "cup",
+        "properties": { "price": 10 }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 3,
+        "source": "alice",
         "target": "phone",
-        "properties": { "color": "red" }
+        "properties": { "price": 20 }
       }
     }
   ]
 }
+```
 
-400
+```http wrap
+# when
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&limit=2
+
+200
 {
-  "error": {
-    "code": "bad_request",
-    "message": "Unknown property 'color'"
-  }
+  "edges": [
+    {
+      "version": 3,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": 20, "memo": null }
+    },
+    {
+      "version": 2,
+      "source": "alice",
+      "target": "cup",
+      "properties": { "price": 10, "memo": null }
+    }
+  ],
+  "nextCursor": "03_________9NGN1cAA"
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&limit=2&cursor=03_________9NGN1cAA
+
+200
+{
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "book",
+      "properties": { "price": 10, "memo": null }
+    }
+  ],
+  "nextCursor": null
 }
 ```
 
 </details>
 
-### A missing required property is refused
+### A range includes or leaves out its bounds as the operator says
 
 <details>
-<summary><code>POST /collections/views/edges</code> → 400 Bad Request</summary>
+<summary><code>GET /collections/likes/indexes/cheap/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 1, "source": "alice", "target": "gum" }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 2,
+        "source": "alice",
+        "target": "book",
+        "properties": { "price": 10 }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 3,
+        "source": "alice",
+        "target": "cup",
+        "properties": { "price": 20 }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 4,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 30 }
+      }
+    }
+  ]
+}
+```
 
 ```http wrap
 # when
-POST /v4/databases/shop/collections/views/edges
+GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&range=price:eq:20
+
+200
+{
+  "edges": [
+    {
+      "version": 3,
+      "source": "alice",
+      "target": "cup",
+      "properties": { "price": 20, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&range=price:gt:10
+
+200
+{
+  "edges": [
+    {
+      "version": 3,
+      "source": "alice",
+      "target": "cup",
+      "properties": { "price": 20, "memo": null }
+    },
+    {
+      "version": 4,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": 30, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&range=price:gte:10
+
+200
+{
+  "edges": [
+    {
+      "version": 2,
+      "source": "alice",
+      "target": "book",
+      "properties": { "price": 10, "memo": null }
+    },
+    {
+      "version": 3,
+      "source": "alice",
+      "target": "cup",
+      "properties": { "price": 20, "memo": null }
+    },
+    {
+      "version": 4,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": 30, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&range=price:lt:20
+
+200
+{
+  "edges": [
+    {
+      "version": 2,
+      "source": "alice",
+      "target": "book",
+      "properties": { "price": 10, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&range=price:lte:20
+
+200
+{
+  "edges": [
+    {
+      "version": 2,
+      "source": "alice",
+      "target": "book",
+      "properties": { "price": 10, "memo": null }
+    },
+    {
+      "version": 3,
+      "source": "alice",
+      "target": "cup",
+      "properties": { "price": 20, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&range=price:bt:10,20
+
+200
+{
+  "edges": [
+    {
+      "version": 2,
+      "source": "alice",
+      "target": "book",
+      "properties": { "price": 10, "memo": null }
+    },
+    {
+      "version": 3,
+      "source": "alice",
+      "target": "cup",
+      "properties": { "price": 20, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+</details>
+
+### A range means the same on a descending index
+
+<details>
+<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 1, "source": "alice", "target": "gum" }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 2,
+        "source": "alice",
+        "target": "book",
+        "properties": { "price": 10 }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 3,
+        "source": "alice",
+        "target": "cup",
+        "properties": { "price": 20 }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 4,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 30 }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&range=version:gt:2
+
+200
+{
+  "edges": [
+    {
+      "version": 4,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": 30, "memo": null }
+    },
+    {
+      "version": 3,
+      "source": "alice",
+      "target": "cup",
+      "properties": { "price": 20, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&range=version:lte:2
+
+200
+{
+  "edges": [
+    {
+      "version": 2,
+      "source": "alice",
+      "target": "book",
+      "properties": { "price": 10, "memo": null }
+    },
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "gum",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&range=version:bt:2,3
+
+200
+{
+  "edges": [
+    {
+      "version": 3,
+      "source": "alice",
+      "target": "cup",
+      "properties": { "price": 20, "memo": null }
+    },
+    {
+      "version": 2,
+      "source": "alice",
+      "target": "book",
+      "properties": { "price": 10, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+</details>
+
+### A filter works on properties outside the index
+
+<details>
+<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 1, "source": "alice", "target": "gum" }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 2,
+        "source": "alice",
+        "target": "book",
+        "properties": { "price": 10 }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 3,
+        "source": "alice",
+        "target": "cup",
+        "properties": { "price": 20 }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 4,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 30 }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&filter=price:in:10,30
+
+200
+{
+  "edges": [
+    {
+      "version": 4,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": 30, "memo": null }
+    },
+    {
+      "version": 2,
+      "source": "alice",
+      "target": "book",
+      "properties": { "price": 10, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+</details>
+
+### The same edge shows from the other direction
+
+<details>
+<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
 {
   "operations": [
     {
       "op": "insert",
       "edge": { "version": 1, "source": "alice", "target": "phone" }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 2, "source": "bob", "target": "phone" }
     }
   ]
 }
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "Property 'at' is required"
-  }
-}
 ```
-
-</details>
-
-### A range that skips an index field is refused
-
-<details>
-<summary><code>GET /collections/likes/indexes/recent/edges</code> → 400 Bad Request</summary>
 
 ```http wrap
 # when
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&range=price:eq:1
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?target=phone
 
-400
+200
 {
-  "error": {
-    "code": "bad_request",
-    "message": "The range of index 'recent' must follow its fields in order: [version]"
-  }
-}
-```
-
-</details>
-
-### A missing collection is a 404
-
-<details>
-<summary><code>GET /collections/nope/edges/count</code> → 404 Not Found</summary>
-
-```http wrap
-# when
-GET /v4/databases/shop/collections/nope/edges/count?source=alice
-
-404
-{
-  "error": {
-    "code": "not_found",
-    "message": "'shop.nope' does not exist"
-  }
-}
-```
-
-</details>
-
-### A name cannot be created twice
-
-<details>
-<summary><code>POST /queues</code> → 409 Conflict</summary>
-
-```http wrap
-# when
-POST /v4/databases/shop/queues
-{ "queue": "likes" }
-
-409
-{
-  "error": {
-    "code": "conflict",
-    "message": "'shop/likes' already exists"
-  }
+  "edges": [
+    {
+      "version": 2,
+      "source": "bob",
+      "target": "phone",
+      "properties": { "price": null, "memo": null }
+    },
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
 }
 ```
 
 ```http wrap
 # then
-GET /v4/databases/shop/collections/likes
+GET /v4/databases/shop/collections/likes/edges/count?target=phone,cup
 
 200
 {
-  "database": "shop",
-  "collection": "likes",
-  "schema": {
-    "type": "edge",
-    "source": { "type": "string", "description": "" },
-    "target": { "type": "string", "description": "" },
-    "properties": [
-      {
-        "name": "price",
-        "type": "long",
-        "nullable": true,
-        "description": ""
-      },
-      {
-        "name": "memo",
-        "type": "string",
-        "nullable": true,
-        "description": ""
-      }
-    ],
-    "direction": "both",
-    "indexes": [
-      {
-        "name": "recent",
-        "fields": [{ "name": "version", "order": "desc" }],
-        "description": ""
-      },
-      {
-        "name": "cheap",
-        "fields": [{ "name": "price", "order": "asc" }],
-        "description": ""
-      }
-    ]
-  },
-  "storage": "actionbase.data",
-  "mode": "sync",
-  "description": "",
-  "active": true,
-  "audit": {
-    "revision": 1,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
+  "counts": [
+    { "node": "phone", "count": 2 },
+    { "node": "cup", "count": 0 }
+  ]
 }
 ```
 
 </details>
 
-### An active collection cannot be deleted
+### Many sources and targets are read at once and missing edges are left out
 
 <details>
-<summary><code>DELETE /collections/users</code> → 409 Conflict</summary>
+<summary><code>GET /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 1, "source": "alice", "target": "phone" }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 2, "source": "bob", "target": "cup" }
+    }
+  ]
+}
+```
 
 ```http wrap
 # when
-DELETE /v4/databases/shop/collections/users
+GET /v4/databases/shop/collections/likes/edges?source=alice,bob&target=phone,cup
 
-409
+200
 {
-  "error": {
-    "code": "conflict",
-    "message": "Deactivate it before deleting it"
-  }
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": null, "memo": null }
+    },
+    {
+      "version": 2,
+      "source": "bob",
+      "target": "cup",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+</details>
+
+### Pages neither skip nor repeat edges with the same version
+
+<details>
+<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 7, "source": "alice", "target": "phone" }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 7, "source": "alice", "target": "cup2" }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 7, "source": "alice", "target": "cup" }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 7, "source": "alice", "target": "cup10" }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 7, "source": "alice", "target": "cup1" }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 7, "source": "bob", "target": "cup1" }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&limit=1
+
+200
+{
+  "edges": [
+    {
+      "version": 7,
+      "source": "alice",
+      "target": "cup",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": "03_________4NGN1cAA"
 }
 ```
 
 ```http wrap
 # then
-GET /v4/databases/shop/collections/users
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&limit=2&cursor=03_________4NGN1cAA
 
 200
 {
-  "database": "shop",
-  "collection": "users",
-  "schema": {
-    "type": "vertex",
-    "id": { "type": "string", "description": "" },
-    "properties": [
-      {
-        "name": "age",
-        "type": "long",
-        "nullable": true,
-        "description": ""
-      },
-      {
-        "name": "city",
-        "type": "string",
-        "nullable": true,
-        "description": ""
-      }
-    ]
-  },
-  "storage": "actionbase.data",
-  "mode": "sync",
-  "description": "",
-  "active": true,
-  "audit": {
-    "revision": 1,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
-}
-```
-
-</details>
-
-### The type of a property cannot change
-
-<details>
-<summary><code>PUT /collections/users</code> → 400 Bad Request</summary>
-
-```http wrap
-# when
-PUT /v4/databases/shop/collections/users
-{
-  "schema": {
-    "type": "vertex",
-    "id": { "type": "string" },
-    "properties": [{ "name": "age", "type": "string" }]
-  }
-}
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "The type of property 'age' cannot change"
-  }
+  "edges": [
+    {
+      "version": 7,
+      "source": "alice",
+      "target": "cup1",
+      "properties": { "price": null, "memo": null }
+    },
+    {
+      "version": 7,
+      "source": "alice",
+      "target": "cup10",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": "03_________4NGN1cDEwAA"
 }
 ```
 
 ```http wrap
 # then
-GET /v4/databases/shop/collections/users
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&limit=2&cursor=03_________4NGN1cDEwAA
 
 200
 {
-  "database": "shop",
-  "collection": "users",
-  "schema": {
-    "type": "vertex",
-    "id": { "type": "string", "description": "" },
-    "properties": [
-      {
-        "name": "age",
-        "type": "long",
-        "nullable": true,
-        "description": ""
-      },
-      {
-        "name": "city",
-        "type": "string",
-        "nullable": true,
-        "description": ""
-      }
-    ]
-  },
-  "storage": "actionbase.data",
-  "mode": "sync",
-  "description": "",
-  "active": true,
-  "audit": {
-    "revision": 1,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
+  "edges": [
+    {
+      "version": 7,
+      "source": "alice",
+      "target": "cup2",
+      "properties": { "price": null, "memo": null }
+    },
+    {
+      "version": 7,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
 }
 ```
 
 </details>
 
-### A required property cannot be added later
+### A cursor stays inside its range when read from the target
 
 <details>
-<summary><code>PUT /collections/users</code> → 400 Bad Request</summary>
+<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 8, "source": "dave", "target": "phone" }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 7, "source": "carol", "target": "phone" }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 7, "source": "bob", "target": "phone" }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 6, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+```
 
 ```http wrap
 # when
-PUT /v4/databases/shop/collections/users
-{
-  "schema": {
-    "type": "vertex",
-    "id": { "type": "string" },
-    "properties": [
-      { "name": "age", "type": "long" },
-      { "name": "city", "type": "string", "nullable": false }
-    ]
-  }
-}
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?target=phone&range=version:eq:7&limit=1
 
-400
+200
 {
-  "error": {
-    "code": "bad_request",
-    "message": "Property 'city' must be nullable, because rows may be stored without it"
-  }
+  "edges": [
+    {
+      "version": 7,
+      "source": "bob",
+      "target": "phone",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": "03_________4NGJvYgA"
 }
 ```
 
 ```http wrap
 # then
-GET /v4/databases/shop/collections/users
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?target=phone&range=version:eq:7&limit=1&cursor=03_________4NGJvYgA
 
 200
 {
-  "database": "shop",
-  "collection": "users",
-  "schema": {
-    "type": "vertex",
-    "id": { "type": "string", "description": "" },
-    "properties": [
-      {
-        "name": "age",
-        "type": "long",
-        "nullable": true,
-        "description": ""
-      },
-      {
-        "name": "city",
-        "type": "string",
-        "nullable": true,
-        "description": ""
-      }
-    ]
-  },
-  "storage": "actionbase.data",
-  "mode": "sync",
-  "description": "",
-  "active": true,
-  "audit": {
-    "revision": 1,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
+  "edges": [
+    {
+      "version": 7,
+      "source": "carol",
+      "target": "phone",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?target=phone&limit=2&cursor=03_________4NGJvYgA
+
+200
+{
+  "edges": [
+    {
+      "version": 7,
+      "source": "carol",
+      "target": "phone",
+      "properties": { "price": null, "memo": null }
+    },
+    {
+      "version": 6,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
 }
 ```
 
 </details>
 
-### Async is refused without a WAL or an async queue
+### A page that a filter empties still leads to the next one
 
 <details>
-<summary><code>POST /collections/likes/edges</code> → 400 Bad Request</summary>
+<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 3,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 30 }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 2,
+        "source": "alice",
+        "target": "cup",
+        "properties": { "price": 20 }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "book",
+        "properties": { "price": 10 }
+      }
+    }
+  ]
+}
+```
 
 ```http wrap
 # when
-POST /v4/databases/shop/collections/likes/edges?mode=async
-{ "operations": [] }
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&filter=price:lte:10&limit=2
 
-400
+200
+{ "edges": [], "nextCursor": "03_________9NGN1cAA" }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&filter=price:lte:10&limit=2&cursor=03_________9NGN1cAA
+
+200
 {
-  "error": {
-    "code": "bad_request",
-    "message": "Async mode needs a WAL or an async queue, and this server has none"
-  }
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "book",
+      "properties": { "price": 10, "memo": null }
+    }
+  ],
+  "nextCursor": null
 }
 ```
 
 </details>
 
-### A direction that is not stored is refused instead of answered with nothing
+### An edge moves between the groups of an index with two fields
 
 <details>
-<summary><code>GET /collections/follows/indexes/close/edges</code> → 400 Bad Request</summary>
+<summary><code>POST /collections/follows/edges</code> → 200 OK</summary>
 
 ```http wrap
 # given
@@ -670,101 +3194,323 @@ POST /v4/databases/shop/collections/follows/edges
   "operations": [
     {
       "op": "insert",
-      "edge": { "version": 1, "source": 1, "target": 10 }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-GET /v4/databases/shop/collections/follows/indexes/close/edges?target=10
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "'follows' does not store the in direction"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/follows/edges/count?target=10
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "'follows' does not store the in direction"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/follows/edges/count?source=1
-
-200
-{ "counts": [{ "node": 1, "count": 1 }] }
-```
-
-</details>
-
-### A null character in a key refuses the whole request
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 1, "source": "alice", "target": "cup" }
+      "edge": {
+        "version": 1,
+        "source": 1,
+        "target": 10,
+        "properties": { "close": false }
+      }
     },
     {
       "op": "insert",
-      "edge": { "version": 1, "source": "alice", "target": "a\u0000b" }
+      "edge": {
+        "version": 2,
+        "source": 1,
+        "target": 20,
+        "properties": { "close": true }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 3,
+        "source": 1,
+        "target": 30,
+        "properties": { "close": false }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 4,
+        "source": 1,
+        "target": 40,
+        "properties": { "close": true }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/follows/edges
+{
+  "operations": [
+    {
+      "op": "update",
+      "edge": {
+        "version": 5,
+        "source": 1,
+        "target": 10,
+        "properties": { "close": true }
+      }
     }
   ]
 }
 
-400
+200
+{ "results": [{ "status": "updated", "source": 1, "target": 10 }] }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/follows/indexes/close/edges?source=1&range=close:eq:true
+
+200
 {
-  "error": {
-    "code": "bad_request",
-    "message": "'target' must be string, got 'a\u0000b'"
-  }
+  "edges": [
+    {
+      "version": 5,
+      "source": 1,
+      "target": 10,
+      "properties": { "close": true }
+    },
+    {
+      "version": 4,
+      "source": 1,
+      "target": 40,
+      "properties": { "close": true }
+    },
+    {
+      "version": 2,
+      "source": 1,
+      "target": 20,
+      "properties": { "close": true }
+    }
+  ],
+  "nextCursor": null
 }
 ```
 
 ```http wrap
 # then
-GET /v4/databases/shop/collections/likes/edges/count?source=alice
+GET /v4/databases/shop/collections/follows/indexes/close/edges?source=1&range=close:eq:false
 
 200
-{ "counts": [{ "node": "alice", "count": 0 }] }
+{
+  "edges": [
+    {
+      "version": 3,
+      "source": 1,
+      "target": 30,
+      "properties": { "close": false }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/follows/indexes/close/edges?source=1&range=close:eq:true;version:lt:5
+
+200
+{
+  "edges": [
+    {
+      "version": 4,
+      "source": 1,
+      "target": 40,
+      "properties": { "close": true }
+    },
+    {
+      "version": 2,
+      "source": 1,
+      "target": 20,
+      "properties": { "close": true }
+    }
+  ],
+  "nextCursor": null
+}
 ```
 
 </details>
 
-### A null character in a property refuses the whole request
+### A cursor still works when its edge is gone and a newer one was added
 
 <details>
-<summary><code>POST /collections/likes/edges</code> → 400 Bad Request</summary>
+<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
 
 ```http wrap
-# when
+# given
 POST /v4/databases/shop/collections/likes/edges
 {
   "operations": [
     {
       "op": "insert",
-      "edge": { "version": 1, "source": "alice", "target": "cup" }
+      "edge": { "version": 1, "source": "alice", "target": "book" }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 2, "source": "alice", "target": "cup" }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 3, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+```
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "delete",
+      "edge": { "version": 4, "source": "alice", "target": "cup" }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 5, "source": "alice", "target": "gum" }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&limit=2&cursor=03_________9NGN1cAA
+
+200
+{
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "book",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice
+
+200
+{
+  "edges": [
+    {
+      "version": 5,
+      "source": "alice",
+      "target": "gum",
+      "properties": { "price": null, "memo": null }
+    },
+    {
+      "version": 3,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": null, "memo": null }
+    },
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "book",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+</details>
+
+### A page that is exactly full is the last one
+
+<details>
+<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 1, "source": "alice", "target": "book" }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 2, "source": "alice", "target": "cup" }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&limit=2
+
+200
+{
+  "edges": [
+    {
+      "version": 2,
+      "source": "alice",
+      "target": "cup",
+      "properties": { "price": null, "memo": null }
+    },
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "book",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+</details>
+
+### An edge without the indexed value comes first in ascending and last in descending order
+
+<details>
+<summary><code>GET /collections/wishes/indexes/up/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections
+{
+  "collection": "wishes",
+  "schema": {
+    "type": "edge",
+    "source": { "type": "string" },
+    "target": { "type": "string" },
+    "properties": [{ "name": "price", "type": "long" }],
+    "indexes": [
+      { "name": "up", "fields": [{ "name": "price" }] },
+      {
+        "name": "down",
+        "fields": [{ "name": "price", "order": "desc" }]
+      }
+    ]
+  }
+}
+```
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/wishes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "cup",
+        "properties": { "price": -5 }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 1, "source": "alice", "target": "gum" }
     },
     {
       "op": "insert",
@@ -772,18 +3518,875 @@ POST /v4/databases/shop/collections/likes/edges
         "version": 1,
         "source": "alice",
         "target": "phone",
-        "properties": { "memo": "a\u0000b" }
+        "properties": { "price": 7 }
       }
     }
   ]
 }
+```
 
-400
+```http wrap
+# when
+GET /v4/databases/shop/collections/wishes/indexes/up/edges?source=alice
+
+200
 {
-  "error": {
-    "code": "bad_request",
-    "message": "'memo' must be string, got 'a\u0000b'"
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "gum",
+      "properties": { "price": null }
+    },
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "cup",
+      "properties": { "price": -5 }
+    },
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": 7 }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/wishes/indexes/down/edges?source=alice
+
+200
+{
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": 7 }
+    },
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "cup",
+      "properties": { "price": -5 }
+    },
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "gum",
+      "properties": { "price": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/wishes/indexes/down/edges?source=alice&range=price:lt:7
+
+200
+{
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "cup",
+      "properties": { "price": -5 }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+</details>
+
+### Numbers below zero and fractions keep their order in an index
+
+<details>
+<summary><code>GET /collections/ratings/indexes/score/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections
+{
+  "collection": "ratings",
+  "schema": {
+    "type": "edge",
+    "source": { "type": "string" },
+    "target": { "type": "string" },
+    "properties": [{ "name": "score", "type": "double" }],
+    "indexes": [{ "name": "score", "fields": [{ "name": "score" }] }]
   }
+}
+```
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/ratings/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "score": 10.5 }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "cup",
+        "properties": { "score": -0.5 }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "book",
+        "properties": { "score": -2.5 }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "gum",
+        "properties": { "score": 0.25 }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/ratings/indexes/score/edges?source=alice
+
+200
+{
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "book",
+      "properties": { "score": -2.5 }
+    },
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "cup",
+      "properties": { "score": -0.5 }
+    },
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "gum",
+      "properties": { "score": 0.25 }
+    },
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "score": 10.5 }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/ratings/indexes/score/edges?source=alice&range=score:bt:-0.5,0.25
+
+200
+{
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "cup",
+      "properties": { "score": -0.5 }
+    },
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "gum",
+      "properties": { "score": 0.25 }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+</details>
+
+### A string range matches the whole value, not its beginning
+
+<details>
+<summary><code>GET /collections/tags/indexes/label/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections
+{
+  "collection": "tags",
+  "schema": {
+    "type": "edge",
+    "source": { "type": "string" },
+    "target": { "type": "string" },
+    "properties": [{ "name": "label", "type": "string" }],
+    "indexes": [{ "name": "label", "fields": [{ "name": "label" }] }]
+  }
+}
+```
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/tags/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "label": "red" }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "cup",
+        "properties": { "label": "red:dark" }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "book",
+        "properties": { "label": "redder" }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "gum",
+        "properties": { "label": "" }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/tags/indexes/label/edges?source=alice&range=label:eq:red
+
+200
+{
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "label": "red" }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/tags/indexes/label/edges?source=alice&range=label:eq:red:dark
+
+200
+{
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "cup",
+      "properties": { "label": "red:dark" }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/tags/indexes/label/edges?source=alice&range=label:gt:red
+
+200
+{
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "cup",
+      "properties": { "label": "red:dark" }
+    },
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "book",
+      "properties": { "label": "redder" }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/tags/indexes/label/edges?source=alice&range=label:eq:
+
+200
+{
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "gum",
+      "properties": { "label": "" }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+</details>
+
+### A scan of one node never shows a node with a longer name
+
+<details>
+<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 1, "source": "al", "target": "cup" }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 1, "source": "alice", "target": "phone" }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 1, "source": "하늘", "target": "책" }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=al
+
+200
+{
+  "edges": [
+    {
+      "version": 1,
+      "source": "al",
+      "target": "cup",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?target=책
+
+200
+{
+  "edges": [
+    {
+      "version": 1,
+      "source": "하늘",
+      "target": "책",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=al,하늘
+
+200
+{
+  "counts": [
+    { "node": "al", "count": 1 },
+    { "node": "하늘", "count": 1 }
+  ]
+}
+```
+
+</details>
+
+### Every condition of a filter must hold
+
+<details>
+<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 1, "source": "alice", "target": "gum" }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 2,
+        "source": "alice",
+        "target": "book",
+        "properties": { "price": 10, "memo": "gift" }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 3,
+        "source": "alice",
+        "target": "cup",
+        "properties": { "price": 20, "memo": "gift" }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 4,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 20 }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&filter=price:bt:10,20;memo:eq:gift;version:gt:2
+
+200
+{
+  "edges": [
+    {
+      "version": 3,
+      "source": "alice",
+      "target": "cup",
+      "properties": { "price": 20, "memo": "gift" }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&filter=target:in:gum,phone
+
+200
+{
+  "edges": [
+    {
+      "version": 4,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": 20, "memo": null }
+    },
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "gum",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&range=version:gte:2&filter=price:lt:20
+
+200
+{
+  "edges": [
+    {
+      "version": 2,
+      "source": "alice",
+      "target": "book",
+      "properties": { "price": 10, "memo": "gift" }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+</details>
+
+### A missing property never matches a filter
+
+<details>
+<summary><code>GET /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 1, "source": "alice", "target": "gum" }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 2,
+        "source": "alice",
+        "target": "cup",
+        "properties": { "price": -1 }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/likes/edges?source=alice&target=gum,cup&filter=price:lt:0
+
+200
+{
+  "edges": [
+    {
+      "version": 2,
+      "source": "alice",
+      "target": "cup",
+      "properties": { "price": -1, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges?source=alice&target=gum,cup&filter=price:gte:0
+
+200
+{ "edges": [], "nextCursor": null }
+```
+
+</details>
+
+### A key asked for twice is answered once
+
+<details>
+<summary><code>GET /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 1, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/likes/edges?source=alice,alice&target=phone,phone
+
+200
+{
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=bob,alice,bob
+
+200
+{
+  "counts": [
+    { "node": "bob", "count": 0 },
+    { "node": "alice", "count": 1 }
+  ]
+}
+```
+
+</details>
+
+### A range with its bounds swapped finds nothing
+
+<details>
+<summary><code>GET /collections/likes/indexes/cheap/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 2,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": 20 }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&range=price:bt:30,10
+
+200
+{ "edges": [], "nextCursor": null }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&range=version:bt:3,1
+
+200
+{ "edges": [], "nextCursor": null }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&range=version:bt:2,2
+
+200
+{
+  "edges": [
+    {
+      "version": 2,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": 20, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+</details>
+
+### The smallest and the largest version stay in order and in range
+
+<details>
+<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 0, "source": "alice", "target": "cup" }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 9223372036854775807,
+        "source": "alice",
+        "target": "phone"
+      }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": -9223372036854775808,
+        "source": "alice",
+        "target": "book"
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice
+
+200
+{
+  "edges": [
+    {
+      "version": 9223372036854775807,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": null, "memo": null }
+    },
+    {
+      "version": 0,
+      "source": "alice",
+      "target": "cup",
+      "properties": { "price": null, "memo": null }
+    },
+    {
+      "version": -9223372036854775808,
+      "source": "alice",
+      "target": "book",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&range=version:gt:9223372036854775807
+
+200
+{ "edges": [], "nextCursor": null }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&range=version:gte:9223372036854775807
+
+200
+{
+  "edges": [
+    {
+      "version": 9223372036854775807,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&range=version:lte:-9223372036854775808
+
+200
+{
+  "edges": [
+    {
+      "version": -9223372036854775808,
+      "source": "alice",
+      "target": "book",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+</details>
+
+### An edge to itself is found from both sides
+
+<details>
+<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 1, "source": "alice", "target": "alice" }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice
+
+200
+{
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "alice",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?target=alice
+
+200
+{
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "alice",
+      "properties": { "price": null, "memo": null }
+    }
+  ],
+  "nextCursor": null
 }
 ```
 
@@ -792,10 +4395,96 @@ POST /v4/databases/shop/collections/likes/edges
 GET /v4/databases/shop/collections/likes/edges/count?source=alice
 
 200
-{ "counts": [{ "node": "alice", "count": 0 }] }
+{ "counts": [{ "node": "alice", "count": 1 }] }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?target=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 1 }] }
 ```
 
 </details>
+
+### An object property comes back as the JSON it was
+
+<details>
+<summary><code>GET /collections/notes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections
+{
+  "collection": "notes",
+  "schema": {
+    "type": "edge",
+    "source": { "type": "string" },
+    "target": { "type": "string" },
+    "properties": [{ "name": "detail", "type": "object" }]
+  }
+}
+```
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/notes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "phone",
+        "properties": {
+          "detail": { "color": "red", "sizes": [1, 2.5], "box": null }
+        }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "cup",
+        "properties": { "detail": ["plain", true] }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/notes/edges?source=alice&target=phone,cup
+
+200
+{
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "phone",
+      "properties": {
+        "detail": { "color": "red", "sizes": [1, 2.5], "box": null }
+      }
+    },
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "cup",
+      "properties": { "detail": ["plain", true] }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+</details>
+
+## Each kind follows its own rules
 
 ### A null character inside an object is kept
 
@@ -905,3716 +4594,6 @@ GET /v4/databases/shop/queues/mails/partitions/0/messages?after=9223372036854775
 ```
 
 </details>
-
-### A version with a fraction is refused
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 1.9, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "'operations.edge.version' cannot be '1.9'"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 0 }] }
-```
-
-</details>
-
-### A vertex version with a fraction is refused
-
-<details>
-<summary><code>POST /collections/users/vertices</code> → 400 Bad Request</summary>
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/users/vertices
-{
-  "operations": [
-    { "op": "insert", "vertex": { "version": 1.9, "id": "alice" } }
-  ]
-}
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "'operations.vertex.version' cannot be '1.9'"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/users/vertices?ids=alice
-
-200
-{ "vertices": [] }
-```
-
-</details>
-
-### A seq with a fraction is refused
-
-<details>
-<summary><code>POST /queues/mails/messages</code> → 400 Bad Request</summary>
-
-```http wrap
-# when
-POST /v4/databases/shop/queues/mails/messages
-{ "messages": [{ "key": "alice", "seq": 1.9, "value": "a" }] }
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "'messages.seq' cannot be '1.9'"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/queues/mails/partitions/0/messages
-
-200
-{ "messages": [], "next": null }
-```
-
-</details>
-
-### A number too large for a float is refused
-
-<details>
-<summary><code>POST /collections/ratings/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections
-{
-  "collection": "ratings",
-  "schema": {
-    "type": "edge",
-    "source": { "type": "string" },
-    "target": { "type": "string" },
-    "properties": [{ "name": "score", "type": "float" }]
-  }
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/ratings/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "cup",
-        "properties": { "score": 1.5 }
-      }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "score": 1.0e40 }
-      }
-    }
-  ]
-}
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "'score' must be float, got '1.0E40'"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/ratings/edges/count?source=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 0 }] }
-```
-
-</details>
-
-### A double that is not a number is refused
-
-<details>
-<summary><code>POST /collections/ratings/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections
-{
-  "collection": "ratings",
-  "schema": {
-    "type": "edge",
-    "source": { "type": "string" },
-    "target": { "type": "string" },
-    "properties": [{ "name": "score", "type": "double" }]
-  }
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/ratings/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "score": "NaN" }
-      }
-    }
-  ]
-}
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "'score' must be double, got 'NaN'"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/ratings/edges/count?source=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 0 }] }
-```
-
-</details>
-
-### A range delete with a filter is refused and deletes nothing
-
-<details>
-<summary><code>DELETE /collections/views/indexes/at/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/views/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "at": 10 }
-      }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 2,
-        "source": "alice",
-        "target": "cup",
-        "properties": { "at": 20 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-DELETE /v4/databases/shop/collections/views/indexes/at/edges?source=alice&range=at:lte:20&filter=target:eq:phone
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "A range delete does not take a filter"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/views/indexes/at/edges?source=alice
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "at": 10 }
-    },
-    {
-      "version": 2,
-      "source": "alice",
-      "target": "cup",
-      "properties": { "at": 20 }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-### A range delete with an empty filter is refused and deletes nothing
-
-<details>
-<summary><code>DELETE /collections/views/indexes/at/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/views/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "at": 10 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-DELETE /v4/databases/shop/collections/views/indexes/at/edges?source=alice&filter=
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "A range delete does not take a filter"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/views/indexes/at/edges?source=alice
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "at": 10 }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-### A range delete with a filter without a value is refused and deletes nothing
-
-<details>
-<summary><code>DELETE /collections/views/indexes/at/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/views/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "at": 10 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-DELETE /v4/databases/shop/collections/views/indexes/at/edges?source=alice&filter
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "A range delete does not take a filter"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/views/indexes/at/edges?source=alice
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "at": 10 }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-### A range delete with filters is refused and deletes nothing
-
-<details>
-<summary><code>DELETE /collections/views/indexes/at/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/views/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "at": 10 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-DELETE /v4/databases/shop/collections/views/indexes/at/edges?source=alice&filters=target:eq:phone
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "A range delete does not take 'filters'"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/views/indexes/at/edges?source=alice
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "at": 10 }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-### A range delete with ranges is refused and deletes nothing
-
-<details>
-<summary><code>DELETE /collections/views/indexes/at/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/views/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "at": 10 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-DELETE /v4/databases/shop/collections/views/indexes/at/edges?source=alice&ranges=at:lte:10
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "A range delete does not take 'ranges'"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/views/indexes/at/edges?source=alice
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "at": 10 }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-### A range delete with a cursor is refused and deletes nothing
-
-<details>
-<summary><code>DELETE /collections/views/indexes/at/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/views/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "at": 10 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-DELETE /v4/databases/shop/collections/views/indexes/at/edges?source=alice&cursor=abc
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "A range delete does not take 'cursor'"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/views/indexes/at/edges?source=alice
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "at": 10 }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-### A range delete with an unknown parameter next to known ones is refused and deletes nothing
-
-<details>
-<summary><code>DELETE /collections/views/indexes/at/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/views/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "at": 10 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-DELETE /v4/databases/shop/collections/views/indexes/at/edges?source=alice&range=at:lte:20&limit=1&dryRun=true
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "A range delete does not take 'dryRun'"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/views/indexes/at/edges?source=alice
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "at": 10 }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-### An unknown field is refused, so a typo does not pass
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "phone",
-        "propertes": { "price": 10 }
-      }
-    }
-  ]
-}
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "Unknown field 'propertes'"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
-
-200
-{ "edges": [], "nextCursor": null }
-```
-
-</details>
-
-### A number too large for its type is refused
-
-<details>
-<summary><code>POST /collections/ratings/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections
-{
-  "collection": "ratings",
-  "schema": {
-    "type": "edge",
-    "source": { "type": "string" },
-    "target": { "type": "string" },
-    "properties": [{ "name": "stars", "type": "byte" }]
-  }
-}
-```
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/ratings/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "stars": 127 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/ratings/edges
-{
-  "operations": [
-    {
-      "op": "update",
-      "edge": {
-        "version": 2,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "stars": 128 }
-      }
-    }
-  ]
-}
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "'stars' must be byte, got '128'"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/ratings/edges?source=alice&target=phone
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "stars": 127 }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-### A boolean must be true or false
-
-<details>
-<summary><code>POST /collections/follows/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/follows/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": 1,
-        "target": 10,
-        "properties": { "close": "yes" }
-      }
-    }
-  ]
-}
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "'close' must be boolean, got 'yes'"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/follows/edges/count?source=1
-
-200
-{ "counts": [{ "node": 1, "count": 0 }] }
-```
-
-</details>
-
-### A source must have the type of the schema, in a write and in a query
-
-<details>
-<summary><code>POST /collections/follows/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/follows/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 1, "source": "alice", "target": 10 }
-    }
-  ]
-}
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "'source' must be long, got 'alice'"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/follows/edges/count?source=alice
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "'source' must be long, got 'alice'"
-  }
-}
-```
-
-</details>
-
-### A required property cannot be cleared by an update
-
-<details>
-<summary><code>POST /collections/rents/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections
-{
-  "collection": "rents",
-  "schema": {
-    "type": "edge",
-    "source": { "type": "string" },
-    "target": { "type": "string" },
-    "properties": [
-      { "name": "due", "type": "long", "nullable": false },
-      { "name": "memo", "type": "string" }
-    ]
-  }
-}
-```
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/rents/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "book",
-        "properties": { "due": 7 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/rents/edges
-{
-  "operations": [
-    {
-      "op": "update",
-      "edge": {
-        "version": 2,
-        "source": "alice",
-        "target": "book",
-        "properties": { "memo": "late" }
-      }
-    },
-    {
-      "op": "update",
-      "edge": {
-        "version": 3,
-        "source": "alice",
-        "target": "book",
-        "properties": { "due": null }
-      }
-    }
-  ]
-}
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "Property 'due' cannot be null"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/rents/edges?source=alice&target=book
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "book",
-      "properties": { "due": 7, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-### An immutable edge cannot be updated
-
-<details>
-<summary><code>POST /collections/views/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/views/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "at": 10 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/views/edges
-{
-  "operations": [
-    {
-      "op": "update",
-      "edge": {
-        "version": 2,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "at": 20 }
-      }
-    }
-  ]
-}
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "An immutable edge cannot be updated"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/views/indexes/at/edges?source=alice
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "at": 10 }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-### An immutable edge is not deleted without its index value
-
-<details>
-<summary><code>POST /collections/views/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/views/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "at": 10 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/views/edges
-{
-  "operations": [
-    {
-      "op": "delete",
-      "edge": { "version": 2, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "Deleting an immutable edge needs its index property 'at'"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/views/indexes/at/edges?source=alice
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "at": 10 }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-### Immutable edges can only be scanned
-
-<details>
-<summary><code>GET /collections/views/edges/count</code> → 400 Bad Request</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/views/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "at": 10 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-GET /v4/databases/shop/collections/views/edges/count?source=alice
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "Immutable edges are not counted"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/views/edges?source=alice&target=phone
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "Only edges can be read by source and target"
-  }
-}
-```
-
-</details>
-
-### Only immutable edges can be deleted by range
-
-<details>
-<summary><code>DELETE /collections/likes/indexes/recent/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 1, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-DELETE /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "Only immutable edges can be deleted by range"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 1 }] }
-```
-
-</details>
-
-### Edges and vertices do not mix in one collection
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    { "op": "insert", "vertex": { "version": 1, "id": "alice" } }
-  ]
-}
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "This collection stores edges, but the operation has no 'edge'"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/users/edges?source=alice&target=phone
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "Only edges can be read by source and target"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/vertices?ids=alice
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "'likes' does not store vertices"
-  }
-}
-```
-
-</details>
-
-### A multi edge needs both ends when it is inserted
-
-<details>
-<summary><code>POST /collections/orders/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/orders/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 1, "id": 1, "source": "alice" }
-    }
-  ]
-}
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "Property '_target' is required"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/orders/edges?ids=1
-
-200
-{ "edges": [], "nextCursor": null }
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/orders/edges/count?source=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 0 }] }
-```
-
-</details>
-
-### A scan starts from exactly one side
-
-<details>
-<summary><code>GET /collections/likes/indexes/recent/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# when
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&target=phone
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "Give either source or target"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "Give either source or target"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "Give either source or target"
-  }
-}
-```
-
-</details>
-
-### A page holds 1 to 1000 edges
-
-<details>
-<summary><code>GET /collections/likes/indexes/recent/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# when
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&limit=0
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "limit must be in 1..1000, got 0"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&limit=1001
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "limit must be in 1..1000, got 1001"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&limit=1000
-
-200
-{ "edges": [], "nextCursor": null }
-```
-
-</details>
-
-### A condition that cannot be read is refused
-
-<details>
-<summary><code>GET /collections/likes/indexes/cheap/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# when
-GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&range=price:10
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "A condition looks like field:op:value, got 'price:10'"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&range=price:like:10
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "Unknown operator 'like'"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&range=price:bt:10
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "bt needs two values, got '10'"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&filter=color:eq:red
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "Unknown property 'color'"
-  }
-}
-```
-
-</details>
-
-### A range takes one stretch of the index
-
-<details>
-<summary><code>GET /collections/likes/indexes/cheap/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# when
-GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&range=price:in:10,20
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "A range cannot use in; use filter instead"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/follows/indexes/close/edges?source=1&range=close:gte:false;version:eq:1
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "Only the last field of a range can use an operator other than eq"
-  }
-}
-```
-
-</details>
-
-### A broken cursor is refused
-
-<details>
-<summary><code>GET /collections/likes/indexes/recent/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# when
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&cursor=!!
-
-400
-{
-  "error": { "code": "bad_request", "message": "Malformed cursor '!!'" }
-}
-```
-
-</details>
-
-### A missing index is a 404
-
-<details>
-<summary><code>GET /collections/likes/indexes/nope/edges</code> → 404 Not Found</summary>
-
-```http wrap
-# when
-GET /v4/databases/shop/collections/likes/indexes/nope/edges?source=alice
-
-404
-{
-  "error": {
-    "code": "not_found",
-    "message": "Index 'nope' does not exist"
-  }
-}
-```
-
-</details>
-
-### A partition outside the queue is refused by poll and commit
-
-<details>
-<summary><code>DELETE /queues/mails/partitions/1/messages</code> → 400 Bad Request</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/queues/mails/messages
-{ "messages": [{ "key": "alice", "seq": 1, "value": "a" }] }
-```
-
-```http wrap
-# when
-DELETE /v4/databases/shop/queues/mails/partitions/1/messages?until=9
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "partition must be in 0..0, got 1"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/queues/mails/partitions/-1/messages
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "partition must be in 0..0, got -1"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/queues/mails/partitions/0/messages
-
-200
-{ "messages": [{ "id": "0", "seq": 1, "value": "a" }], "next": 1 }
-```
-
-</details>
-
-### One message without a seq refuses the whole batch
-
-<details>
-<summary><code>POST /queues/mails/messages</code> → 400 Bad Request</summary>
-
-```http wrap
-# when
-POST /v4/databases/shop/queues/mails/messages
-{
-  "messages": [
-    { "key": "alice", "seq": 1, "value": "a" },
-    { "key": "alice", "value": "b" }
-  ]
-}
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "'messages.seq' is missing or has the wrong shape"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/queues/mails/partitions/0/messages
-
-200
-{ "messages": [], "next": null }
-```
-
-</details>
-
-## Definitions change safely
-
-### A write through an alias lands in its collection
-
-<details>
-<summary><code>POST /collections/hearts/edges</code> → 200 OK</summary>
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/hearts/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 1, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "created", "source": "alice", "target": "phone" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-### PUT changes only what it is given and raises the revision
-
-<details>
-<summary><code>PUT /collections/likes</code> → 200 OK</summary>
-
-```http wrap
-# when
-PUT /v4/databases/shop/collections/likes
-{ "description": "Who likes what" }
-
-200
-{
-  "database": "shop",
-  "collection": "likes",
-  "schema": {
-    "type": "edge",
-    "source": { "type": "string", "description": "" },
-    "target": { "type": "string", "description": "" },
-    "properties": [
-      {
-        "name": "price",
-        "type": "long",
-        "nullable": true,
-        "description": ""
-      },
-      {
-        "name": "memo",
-        "type": "string",
-        "nullable": true,
-        "description": ""
-      }
-    ],
-    "direction": "both",
-    "indexes": [
-      {
-        "name": "recent",
-        "fields": [{ "name": "version", "order": "desc" }],
-        "description": ""
-      },
-      {
-        "name": "cheap",
-        "fields": [{ "name": "price", "order": "asc" }],
-        "description": ""
-      }
-    ]
-  },
-  "storage": "actionbase.data",
-  "mode": "sync",
-  "description": "Who likes what",
-  "active": true,
-  "audit": {
-    "revision": 2,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
-}
-```
-
-</details>
-
-### An inactive collection cannot be read or written, but its definition can be seen
-
-<details>
-<summary><code>GET /collections/users/vertices</code> → 409 Conflict</summary>
-
-```http wrap
-# given
-PUT /v4/databases/shop/collections/users
-{ "active": false }
-```
-
-```http wrap
-# when
-GET /v4/databases/shop/collections/users/vertices?ids=alice
-
-409
-{
-  "error": { "code": "conflict", "message": "'shop.users' is inactive" }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/users
-
-200
-{
-  "database": "shop",
-  "collection": "users",
-  "schema": {
-    "type": "vertex",
-    "id": { "type": "string", "description": "" },
-    "properties": [
-      {
-        "name": "age",
-        "type": "long",
-        "nullable": true,
-        "description": ""
-      },
-      {
-        "name": "city",
-        "type": "string",
-        "nullable": true,
-        "description": ""
-      }
-    ]
-  },
-  "storage": "actionbase.data",
-  "mode": "sync",
-  "description": "",
-  "active": false,
-  "audit": {
-    "revision": 2,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
-}
-```
-
-</details>
-
-### An old edge shows null for a property added later
-
-<details>
-<summary><code>PUT /collections/users</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/users/vertices
-{
-  "operations": [
-    {
-      "op": "insert",
-      "vertex": {
-        "version": 1,
-        "id": "alice",
-        "properties": { "age": 30 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-PUT /v4/databases/shop/collections/users
-{
-  "schema": {
-    "type": "vertex",
-    "id": { "type": "string" },
-    "properties": [
-      { "name": "age", "type": "long" },
-      { "name": "job", "type": "string" }
-    ]
-  }
-}
-
-200
-{
-  "database": "shop",
-  "collection": "users",
-  "schema": {
-    "type": "vertex",
-    "id": { "type": "string", "description": "" },
-    "properties": [
-      {
-        "name": "age",
-        "type": "long",
-        "nullable": true,
-        "description": ""
-      },
-      {
-        "name": "job",
-        "type": "string",
-        "nullable": true,
-        "description": ""
-      }
-    ]
-  },
-  "storage": "actionbase.data",
-  "mode": "sync",
-  "description": "",
-  "active": true,
-  "audit": {
-    "revision": 2,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/users/vertices?ids=alice
-
-200
-{
-  "vertices": [
-    {
-      "version": 1,
-      "id": "alice",
-      "properties": { "age": 30, "job": null }
-    }
-  ]
-}
-```
-
-</details>
-
-### A collection can be deleted once it is inactive
-
-<details>
-<summary><code>DELETE /queues/mails</code> → 204 No Content</summary>
-
-```http wrap
-# given
-PUT /v4/databases/shop/queues/mails
-{ "active": false }
-```
-
-```http wrap
-# when
-DELETE /v4/databases/shop/queues/mails
-
-204
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/queues/mails
-
-404
-{
-  "error": {
-    "code": "not_found",
-    "message": "Queue 'shop.mails' does not exist"
-  }
-}
-```
-
-</details>
-
-### An alias can be pointed at a new collection and the old one keeps its edges
-
-<details>
-<summary><code>PUT /aliases/hearts</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/hearts/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 1, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-```
-
-```http wrap
-# given
-POST /v4/databases/shop/collections
-{
-  "collection": "likes_v2",
-  "schema": {
-    "type": "edge",
-    "source": { "type": "string" },
-    "target": { "type": "string" }
-  }
-}
-```
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes_v2/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 2, "source": "alice", "target": "book" }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-PUT /v4/databases/shop/aliases/hearts
-{ "collection": "likes_v2" }
-
-200
-{
-  "database": "shop",
-  "alias": "hearts",
-  "collection": "likes_v2",
-  "description": "",
-  "active": true,
-  "audit": {
-    "revision": 2,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/hearts/edges?source=alice&target=phone,book
-
-200
-{
-  "edges": [
-    {
-      "version": 2,
-      "source": "alice",
-      "target": "book",
-      "properties": {}
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone,book
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-### PUT cannot rename a collection over another one
-
-<details>
-<summary><code>PUT /collections/likes</code> → 400 Bad Request</summary>
-
-```http wrap
-# when
-PUT /v4/databases/shop/collections/likes
-{ "collection": "users" }
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "The name 'likes' cannot change"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes
-
-200
-{
-  "database": "shop",
-  "collection": "likes",
-  "schema": {
-    "type": "edge",
-    "source": { "type": "string", "description": "" },
-    "target": { "type": "string", "description": "" },
-    "properties": [
-      {
-        "name": "price",
-        "type": "long",
-        "nullable": true,
-        "description": ""
-      },
-      {
-        "name": "memo",
-        "type": "string",
-        "nullable": true,
-        "description": ""
-      }
-    ],
-    "direction": "both",
-    "indexes": [
-      {
-        "name": "recent",
-        "fields": [{ "name": "version", "order": "desc" }],
-        "description": ""
-      },
-      {
-        "name": "cheap",
-        "fields": [{ "name": "price", "order": "asc" }],
-        "description": ""
-      }
-    ]
-  },
-  "storage": "actionbase.data",
-  "mode": "sync",
-  "description": "",
-  "active": true,
-  "audit": {
-    "revision": 1,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/users
-
-200
-{
-  "database": "shop",
-  "collection": "users",
-  "schema": {
-    "type": "vertex",
-    "id": { "type": "string", "description": "" },
-    "properties": [
-      {
-        "name": "age",
-        "type": "long",
-        "nullable": true,
-        "description": ""
-      },
-      {
-        "name": "city",
-        "type": "string",
-        "nullable": true,
-        "description": ""
-      }
-    ]
-  },
-  "storage": "actionbase.data",
-  "mode": "sync",
-  "description": "",
-  "active": true,
-  "audit": {
-    "revision": 1,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
-}
-```
-
-</details>
-
-### PUT cannot rename an alias over another one
-
-<details>
-<summary><code>PUT /aliases/hearts</code> → 400 Bad Request</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/aliases
-{ "alias": "people", "collection": "users" }
-```
-
-```http wrap
-# when
-PUT /v4/databases/shop/aliases/hearts
-{ "alias": "people" }
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "The name 'hearts' cannot change"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/aliases/hearts
-
-200
-{
-  "database": "shop",
-  "alias": "hearts",
-  "collection": "likes",
-  "description": "",
-  "active": true,
-  "audit": {
-    "revision": 1,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/aliases/people
-
-200
-{
-  "database": "shop",
-  "alias": "people",
-  "collection": "users",
-  "description": "",
-  "active": true,
-  "audit": {
-    "revision": 1,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
-}
-```
-
-</details>
-
-### A definition shows the defaults of what was left out
-
-<details>
-<summary><code>POST /collections</code> → 201 Created</summary>
-
-```http wrap
-# when
-POST /v4/databases/shop/collections
-{
-  "collection": "wishes",
-  "schema": {
-    "type": "edge",
-    "source": { "type": "string" },
-    "target": { "type": "long" },
-    "properties": [{ "name": "price", "type": "long" }],
-    "indexes": [{ "name": "cheap", "fields": [{ "name": "price" }] }]
-  }
-}
-
-201
-{
-  "database": "shop",
-  "collection": "wishes",
-  "schema": {
-    "type": "edge",
-    "source": { "type": "string", "description": "" },
-    "target": { "type": "long", "description": "" },
-    "properties": [
-      {
-        "name": "price",
-        "type": "long",
-        "nullable": true,
-        "description": ""
-      }
-    ],
-    "direction": "both",
-    "indexes": [
-      {
-        "name": "cheap",
-        "fields": [{ "name": "price", "order": "asc" }],
-        "description": ""
-      }
-    ]
-  },
-  "storage": "actionbase.data",
-  "mode": "sync",
-  "description": "",
-  "active": true,
-  "audit": {
-    "revision": 1,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
-}
-```
-
-</details>
-
-### A queue has 30 partitions if none are given, and they stay
-
-<details>
-<summary><code>PUT /queues/reminders</code> → 400 Bad Request</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/queues
-{ "queue": "reminders" }
-```
-
-```http wrap
-# when
-PUT /v4/databases/shop/queues/reminders
-{ "partitions": 60 }
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "The partitions and storage of a queue cannot change"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/queues/reminders
-
-200
-{
-  "database": "shop",
-  "queue": "reminders",
-  "partitions": 30,
-  "storage": "actionbase.data",
-  "description": "",
-  "active": true,
-  "audit": {
-    "revision": 1,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
-}
-```
-
-</details>
-
-### A name uses small letters, digits and underscores
-
-<details>
-<summary><code>POST /collections</code> → 400 Bad Request</summary>
-
-```http wrap
-# when
-POST /v4/databases/shop/collections
-{
-  "collection": "Likes",
-  "schema": { "type": "vertex", "id": { "type": "string" } }
-}
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "'Likes' is not a valid name. Use a-z, 0-9 and _, start with a letter, at most 64 characters"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/Likes
-
-404
-{
-  "error": {
-    "code": "not_found",
-    "message": "Collection 'shop.Likes' does not exist"
-  }
-}
-```
-
-</details>
-
-### A name has at most 64 characters
-
-<details>
-<summary><code>POST /aliases</code> → 400 Bad Request</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/aliases
-{
-  "alias": "a234567890123456789012345678901234567890123456789012345678901234",
-  "collection": "likes"
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/aliases
-{
-  "alias": "a2345678901234567890123456789012345678901234567890123456789012345",
-  "collection": "likes"
-}
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "'a2345678901234567890123456789012345678901234567890123456789012345' is not a valid name. Use a-z, 0-9 and _, start with a letter, at most 64 characters"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/aliases/a234567890123456789012345678901234567890123456789012345678901234
-
-200
-{
-  "database": "shop",
-  "alias": "a234567890123456789012345678901234567890123456789012345678901234",
-  "collection": "likes",
-  "description": "",
-  "active": true,
-  "audit": {
-    "revision": 1,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/aliases/a2345678901234567890123456789012345678901234567890123456789012345
-
-404
-{
-  "error": {
-    "code": "not_found",
-    "message": "Alias 'shop.a2345678901234567890123456789012345678901234567890123456789012345' does not exist"
-  }
-}
-```
-
-</details>
-
-### A list shows only its own kind
-
-<details>
-<summary><code>GET /aliases</code> → 200 OK</summary>
-
-```http wrap
-# when
-GET /v4/databases/shop/aliases
-
-200
-{
-  "aliases": [
-    {
-      "database": "shop",
-      "alias": "hearts",
-      "collection": "likes",
-      "description": "",
-      "active": true,
-      "audit": {
-        "revision": 1,
-        "createdAt": 0,
-        "createdBy": "anonymous",
-        "updatedAt": 0,
-        "updatedBy": "anonymous"
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/queues
-
-200
-{
-  "queues": [
-    {
-      "database": "shop",
-      "queue": "mails",
-      "partitions": 1,
-      "storage": "actionbase.data",
-      "description": "",
-      "active": true,
-      "audit": {
-        "revision": 1,
-        "createdAt": 0,
-        "createdBy": "anonymous",
-        "updatedAt": 0,
-        "updatedBy": "anonymous"
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/mails
-
-404
-{
-  "error": {
-    "code": "not_found",
-    "message": "Collection 'shop.mails' does not exist"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/hearts
-
-404
-{
-  "error": {
-    "code": "not_found",
-    "message": "Collection 'shop.hearts' does not exist"
-  }
-}
-```
-
-</details>
-
-### An alias cannot point at another alias
-
-<details>
-<summary><code>POST /aliases</code> → 400 Bad Request</summary>
-
-```http wrap
-# when
-POST /v4/databases/shop/aliases
-{ "alias": "loves", "collection": "hearts" }
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "Alias target 'hearts' is not a collection of 'shop'"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/aliases/loves
-
-404
-{
-  "error": {
-    "code": "not_found",
-    "message": "Alias 'shop.loves' does not exist"
-  }
-}
-```
-
-</details>
-
-### An alias cannot be pointed at a queue
-
-<details>
-<summary><code>PUT /aliases/hearts</code> → 400 Bad Request</summary>
-
-```http wrap
-# when
-PUT /v4/databases/shop/aliases/hearts
-{ "collection": "mails" }
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "Alias target 'mails' is not a collection of 'shop'"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/aliases/hearts
-
-200
-{
-  "database": "shop",
-  "alias": "hearts",
-  "collection": "likes",
-  "description": "",
-  "active": true,
-  "audit": {
-    "revision": 1,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
-}
-```
-
-</details>
-
-### A query through an alias reads its collection
-
-<details>
-<summary><code>GET /collections/hearts/indexes/recent/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 1, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-GET /v4/databases/shop/collections/hearts/indexes/recent/edges?source=alice
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/hearts/edges/count?target=phone
-
-200
-{ "counts": [{ "node": "phone", "count": 1 }] }
-```
-
-</details>
-
-### A collection cannot be deleted while an alias points at it
-
-<details>
-<summary><code>DELETE /collections/likes</code> → 409 Conflict</summary>
-
-```http wrap
-# given
-PUT /v4/databases/shop/collections/likes
-{ "active": false }
-```
-
-```http wrap
-# when
-DELETE /v4/databases/shop/collections/likes
-
-409
-{
-  "error": {
-    "code": "conflict",
-    "message": "Still used by alias [hearts]"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes
-
-200
-{
-  "database": "shop",
-  "collection": "likes",
-  "schema": {
-    "type": "edge",
-    "source": { "type": "string", "description": "" },
-    "target": { "type": "string", "description": "" },
-    "properties": [
-      {
-        "name": "price",
-        "type": "long",
-        "nullable": true,
-        "description": ""
-      },
-      {
-        "name": "memo",
-        "type": "string",
-        "nullable": true,
-        "description": ""
-      }
-    ],
-    "direction": "both",
-    "indexes": [
-      {
-        "name": "recent",
-        "fields": [{ "name": "version", "order": "desc" }],
-        "description": ""
-      },
-      {
-        "name": "cheap",
-        "fields": [{ "name": "price", "order": "asc" }],
-        "description": ""
-      }
-    ]
-  },
-  "storage": "actionbase.data",
-  "mode": "sync",
-  "description": "",
-  "active": false,
-  "audit": {
-    "revision": 2,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/aliases/hearts
-
-200
-{
-  "database": "shop",
-  "alias": "hearts",
-  "collection": "likes",
-  "description": "",
-  "active": true,
-  "audit": {
-    "revision": 1,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
-}
-```
-
-</details>
-
-### An active alias can be deleted and its collection stays
-
-<details>
-<summary><code>DELETE /aliases/hearts</code> → 204 No Content</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/hearts/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 1, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-DELETE /v4/databases/shop/aliases/hearts
-
-204
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/hearts/edges/count?source=alice
-
-404
-{
-  "error": {
-    "code": "not_found",
-    "message": "'shop.hearts' does not exist"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 1 }] }
-```
-
-</details>
-
-### An inactive alias closes only its own name
-
-<details>
-<summary><code>POST /collections/hearts/edges</code> → 409 Conflict</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 1, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-```
-
-```http wrap
-# given
-PUT /v4/databases/shop/aliases/hearts
-{ "active": false }
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/hearts/edges
-{
-  "operations": [
-    {
-      "op": "delete",
-      "edge": { "version": 2, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-
-409
-{
-  "error": {
-    "code": "conflict",
-    "message": "'shop.hearts' is inactive"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 1 }] }
-```
-
-</details>
-
-### A collection made active again still has its edges
-
-<details>
-<summary><code>PUT /collections/likes</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 1, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-```
-
-```http wrap
-# given
-PUT /v4/databases/shop/collections/likes
-{ "active": false }
-```
-
-```http wrap
-# when
-PUT /v4/databases/shop/collections/likes
-{ "active": true }
-
-200
-{
-  "database": "shop",
-  "collection": "likes",
-  "schema": {
-    "type": "edge",
-    "source": { "type": "string", "description": "" },
-    "target": { "type": "string", "description": "" },
-    "properties": [
-      {
-        "name": "price",
-        "type": "long",
-        "nullable": true,
-        "description": ""
-      },
-      {
-        "name": "memo",
-        "type": "string",
-        "nullable": true,
-        "description": ""
-      }
-    ],
-    "direction": "both",
-    "indexes": [
-      {
-        "name": "recent",
-        "fields": [{ "name": "version", "order": "desc" }],
-        "description": ""
-      },
-      {
-        "name": "cheap",
-        "fields": [{ "name": "price", "order": "asc" }],
-        "description": ""
-      }
-    ]
-  },
-  "storage": "actionbase.data",
-  "mode": "sync",
-  "description": "",
-  "active": true,
-  "audit": {
-    "revision": 3,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?target=phone
-
-200
-{ "counts": [{ "node": "phone", "count": 1 }] }
-```
-
-</details>
-
-### An inactive collection refuses writes through its alias too
-
-<details>
-<summary><code>POST /collections/hearts/edges</code> → 409 Conflict</summary>
-
-```http wrap
-# given
-PUT /v4/databases/shop/collections/likes
-{ "active": false }
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/hearts/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 1, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-
-409
-{
-  "error": { "code": "conflict", "message": "'shop.likes' is inactive" }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/hearts/edges/count?source=alice
-
-409
-{
-  "error": { "code": "conflict", "message": "'shop.likes' is inactive" }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/aliases/hearts
-
-200
-{
-  "database": "shop",
-  "alias": "hearts",
-  "collection": "likes",
-  "description": "",
-  "active": true,
-  "audit": {
-    "revision": 1,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
-}
-```
-
-</details>
-
-### An inactive queue refuses to poll and commit
-
-<details>
-<summary><code>DELETE /queues/mails/partitions/0/messages</code> → 409 Conflict</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/queues/mails/messages
-{ "messages": [{ "key": "alice", "seq": 1, "value": "a" }] }
-```
-
-```http wrap
-# given
-PUT /v4/databases/shop/queues/mails
-{ "active": false }
-```
-
-```http wrap
-# when
-DELETE /v4/databases/shop/queues/mails/partitions/0/messages?until=1
-
-409
-{
-  "error": { "code": "conflict", "message": "'shop.mails' is inactive" }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/queues/mails/partitions/0/messages
-
-409
-{
-  "error": { "code": "conflict", "message": "'shop.mails' is inactive" }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/queues/mails
-
-200
-{
-  "database": "shop",
-  "queue": "mails",
-  "partitions": 1,
-  "storage": "actionbase.data",
-  "description": "",
-  "active": false,
-  "audit": {
-    "revision": 2,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
-}
-```
-
-</details>
-
-### A collection created again under its old name shows its old rows
-
-<details>
-<summary><code>POST /collections</code> → 201 Created</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/users/vertices
-{
-  "operations": [
-    {
-      "op": "insert",
-      "vertex": {
-        "version": 1,
-        "id": "alice",
-        "properties": { "age": 30 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# given
-PUT /v4/databases/shop/collections/users
-{ "active": false }
-```
-
-```http wrap
-# given
-DELETE /v4/databases/shop/collections/users
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections
-{
-  "collection": "users",
-  "schema": {
-    "type": "vertex",
-    "id": { "type": "string" },
-    "properties": [{ "name": "age", "type": "long" }]
-  }
-}
-
-201
-{
-  "database": "shop",
-  "collection": "users",
-  "schema": {
-    "type": "vertex",
-    "id": { "type": "string", "description": "" },
-    "properties": [
-      {
-        "name": "age",
-        "type": "long",
-        "nullable": true,
-        "description": ""
-      }
-    ]
-  },
-  "storage": "actionbase.data",
-  "mode": "sync",
-  "description": "",
-  "active": true,
-  "audit": {
-    "revision": 1,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/users/vertices?ids=alice
-
-200
-{
-  "vertices": [
-    { "version": 1, "id": "alice", "properties": { "age": 30 } }
-  ]
-}
-```
-
-</details>
-
-### An index added later has only the edges written after it
-
-<details>
-<summary><code>POST /collections/wishes/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections
-{
-  "collection": "wishes",
-  "schema": {
-    "type": "edge",
-    "source": { "type": "string" },
-    "target": { "type": "string" },
-    "properties": [{ "name": "price", "type": "long" }]
-  }
-}
-```
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/wishes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "cup",
-        "properties": { "price": 10 }
-      }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "book",
-        "properties": { "price": 20 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# given
-PUT /v4/databases/shop/collections/wishes
-{
-  "schema": {
-    "type": "edge",
-    "source": { "type": "string" },
-    "target": { "type": "string" },
-    "properties": [{ "name": "price", "type": "long" }],
-    "indexes": [{ "name": "cheap", "fields": [{ "name": "price" }] }]
-  }
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/wishes/edges
-{
-  "operations": [
-    {
-      "op": "update",
-      "edge": { "version": 2, "source": "alice", "target": "book" }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "updated", "source": "alice", "target": "book" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/wishes/indexes/cheap/edges?source=alice
-
-200
-{
-  "edges": [
-    {
-      "version": 2,
-      "source": "alice",
-      "target": "book",
-      "properties": { "price": 20 }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/wishes/edges/count?source=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 2 }] }
-```
-
-</details>
-
-### A property taken out of the schema is no longer shown or accepted
-
-<details>
-<summary><code>POST /collections/users/vertices</code> → 400 Bad Request</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/users/vertices
-{
-  "operations": [
-    {
-      "op": "insert",
-      "vertex": {
-        "version": 1,
-        "id": "alice",
-        "properties": { "age": 30, "city": "seoul" }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# given
-PUT /v4/databases/shop/collections/users
-{
-  "schema": {
-    "type": "vertex",
-    "id": { "type": "string" },
-    "properties": [{ "name": "age", "type": "long" }]
-  }
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/users/vertices
-{
-  "operations": [
-    {
-      "op": "update",
-      "vertex": {
-        "version": 2,
-        "id": "alice",
-        "properties": { "city": "busan" }
-      }
-    }
-  ]
-}
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "Unknown property 'city'"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/users/vertices?ids=alice
-
-200
-{
-  "vertices": [
-    { "version": 1, "id": "alice", "properties": { "age": 30 } }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/users
-
-200
-{
-  "database": "shop",
-  "collection": "users",
-  "schema": {
-    "type": "vertex",
-    "id": { "type": "string", "description": "" },
-    "properties": [
-      {
-        "name": "age",
-        "type": "long",
-        "nullable": true,
-        "description": ""
-      }
-    ]
-  },
-  "storage": "actionbase.data",
-  "mode": "sync",
-  "description": "",
-  "active": true,
-  "audit": {
-    "revision": 2,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
-}
-```
-
-</details>
-
-### The direction of a collection cannot change
-
-<details>
-<summary><code>PUT /collections/follows</code> → 400 Bad Request</summary>
-
-```http wrap
-# when
-PUT /v4/databases/shop/collections/follows
-{
-  "schema": {
-    "type": "edge",
-    "direction": "both",
-    "source": { "type": "long" },
-    "target": { "type": "long" }
-  }
-}
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "The type, direction, id, source and target of a collection cannot change"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/follows
-
-200
-{
-  "database": "shop",
-  "collection": "follows",
-  "schema": {
-    "type": "edge",
-    "source": { "type": "long", "description": "" },
-    "target": { "type": "long", "description": "" },
-    "properties": [
-      {
-        "name": "close",
-        "type": "boolean",
-        "nullable": true,
-        "description": ""
-      }
-    ],
-    "direction": "out",
-    "indexes": [
-      {
-        "name": "close",
-        "fields": [
-          { "name": "close", "order": "asc" },
-          { "name": "version", "order": "desc" }
-        ],
-        "description": ""
-      }
-    ]
-  },
-  "storage": "actionbase.data",
-  "mode": "sync",
-  "description": "",
-  "active": true,
-  "audit": {
-    "revision": 1,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
-}
-```
-
-</details>
-
-### The type of an id cannot change
-
-<details>
-<summary><code>PUT /collections/users</code> → 400 Bad Request</summary>
-
-```http wrap
-# when
-PUT /v4/databases/shop/collections/users
-{
-  "description": "People",
-  "schema": { "type": "vertex", "id": { "type": "long" } }
-}
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "The type, direction, id, source and target of a collection cannot change"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/users
-
-200
-{
-  "database": "shop",
-  "collection": "users",
-  "schema": {
-    "type": "vertex",
-    "id": { "type": "string", "description": "" },
-    "properties": [
-      {
-        "name": "age",
-        "type": "long",
-        "nullable": true,
-        "description": ""
-      },
-      {
-        "name": "city",
-        "type": "string",
-        "nullable": true,
-        "description": ""
-      }
-    ]
-  },
-  "storage": "actionbase.data",
-  "mode": "sync",
-  "description": "",
-  "active": true,
-  "audit": {
-    "revision": 1,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
-}
-```
-
-</details>
-
-### The audit is written only by the server
-
-<details>
-<summary><code>PUT /collections/users</code> → 400 Bad Request</summary>
-
-```http wrap
-# when
-PUT /v4/databases/shop/collections/users
-{
-  "audit": {
-    "revision": 9,
-    "createdAt": 0,
-    "createdBy": "bob",
-    "updatedAt": 0,
-    "updatedBy": "bob"
-  }
-}
-
-400
-{
-  "error": { "code": "bad_request", "message": "[audit] cannot change" }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/users
-
-200
-{
-  "database": "shop",
-  "collection": "users",
-  "schema": {
-    "type": "vertex",
-    "id": { "type": "string", "description": "" },
-    "properties": [
-      {
-        "name": "age",
-        "type": "long",
-        "nullable": true,
-        "description": ""
-      },
-      {
-        "name": "city",
-        "type": "string",
-        "nullable": true,
-        "description": ""
-      }
-    ]
-  },
-  "storage": "actionbase.data",
-  "mode": "sync",
-  "description": "",
-  "active": true,
-  "audit": {
-    "revision": 1,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
-}
-```
-
-</details>
-
-### An index on an unknown property is refused
-
-<details>
-<summary><code>POST /collections</code> → 400 Bad Request</summary>
-
-```http wrap
-# when
-POST /v4/databases/shop/collections
-{
-  "collection": "wishes",
-  "schema": {
-    "type": "edge",
-    "source": { "type": "string" },
-    "target": { "type": "string" },
-    "indexes": [{ "name": "cheap", "fields": [{ "name": "price" }] }]
-  }
-}
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "Index 'cheap' uses unknown property 'price'"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/wishes
-
-404
-{
-  "error": {
-    "code": "not_found",
-    "message": "Collection 'shop.wishes' does not exist"
-  }
-}
-```
-
-</details>
-
-### An immutable edge has one index and one direction
-
-<details>
-<summary><code>POST /collections</code> → 400 Bad Request</summary>
-
-```http wrap
-# when
-POST /v4/databases/shop/collections
-{
-  "collection": "visits",
-  "schema": {
-    "type": "immutableEdge",
-    "direction": "both",
-    "source": { "type": "string" },
-    "target": { "type": "string" },
-    "indexes": [{ "name": "recent", "fields": [{ "name": "version" }] }]
-  }
-}
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "An immutable edge has a single direction, out or in"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/visits
-
-404
-{
-  "error": {
-    "code": "not_found",
-    "message": "Collection 'shop.visits' does not exist"
-  }
-}
-```
-
-</details>
-
-### An async collection without a WAL refuses writes unless they ask for sync
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 400 Bad Request</summary>
-
-```http wrap
-# given
-PUT /v4/databases/shop/collections/likes
-{ "mode": "async" }
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 1, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-
-400
-{
-  "error": {
-    "code": "bad_request",
-    "message": "Async mode needs a WAL or an async queue, and this server has none"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes
-
-200
-{
-  "database": "shop",
-  "collection": "likes",
-  "schema": {
-    "type": "edge",
-    "source": { "type": "string", "description": "" },
-    "target": { "type": "string", "description": "" },
-    "properties": [
-      {
-        "name": "price",
-        "type": "long",
-        "nullable": true,
-        "description": ""
-      },
-      {
-        "name": "memo",
-        "type": "string",
-        "nullable": true,
-        "description": ""
-      }
-    ],
-    "direction": "both",
-    "indexes": [
-      {
-        "name": "recent",
-        "fields": [{ "name": "version", "order": "desc" }],
-        "description": ""
-      },
-      {
-        "name": "cheap",
-        "fields": [{ "name": "price", "order": "asc" }],
-        "description": ""
-      }
-    ]
-  },
-  "storage": "actionbase.data",
-  "mode": "async",
-  "description": "",
-  "active": true,
-  "audit": {
-    "revision": 2,
-    "createdAt": 0,
-    "createdBy": "anonymous",
-    "updatedAt": 0,
-    "updatedBy": "anonymous"
-  }
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 0 }] }
-```
-
-</details>
-
-### A sync write works in an async collection
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-PUT /v4/databases/shop/collections/likes
-{ "mode": "async" }
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges?mode=sync
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 1, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "created", "source": "alice", "target": "phone" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 1 }] }
-```
-
-</details>
-
-## Each kind follows its own rules
 
 ### Multi edges between the same two ends are kept apart by id
 
@@ -6785,76 +6764,36 @@ GET /v4/databases/shop/queues/mails/partitions/0/messages?after=-1
 
 </details>
 
-## Queries show what was written
+## Definitions change safely
 
-### The next page continues after the last one
+### A write through an alias lands in its collection
 
 <details>
-<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
+<summary><code>POST /collections/hearts/edges</code> → 200 OK</summary>
 
 ```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
+# when
+POST /v4/databases/shop/collections/hearts/edges
 {
   "operations": [
     {
       "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "book",
-        "properties": { "price": 10 }
-      }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 2,
-        "source": "alice",
-        "target": "cup",
-        "properties": { "price": 10 }
-      }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 3,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 20 }
-      }
+      "edge": { "version": 1, "source": "alice", "target": "phone" }
     }
+  ]
+}
+
+200
+{
+  "results": [
+    { "status": "created", "source": "alice", "target": "phone" }
   ]
 }
 ```
 
 ```http wrap
-# when
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&limit=2
-
-200
-{
-  "edges": [
-    {
-      "version": 3,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": 20, "memo": null }
-    },
-    {
-      "version": 2,
-      "source": "alice",
-      "target": "cup",
-      "properties": { "price": 10, "memo": null }
-    }
-  ],
-  "nextCursor": "03_________9NGN1cAA"
-}
-```
-
-```http wrap
 # then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&limit=2&cursor=03_________9NGN1cAA
+GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
 
 200
 {
@@ -6862,287 +6801,7 @@ GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&limit
     {
       "version": 1,
       "source": "alice",
-      "target": "book",
-      "properties": { "price": 10, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-### A range includes or leaves out its bounds as the operator says
-
-<details>
-<summary><code>GET /collections/likes/indexes/cheap/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 1, "source": "alice", "target": "gum" }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 2,
-        "source": "alice",
-        "target": "book",
-        "properties": { "price": 10 }
-      }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 3,
-        "source": "alice",
-        "target": "cup",
-        "properties": { "price": 20 }
-      }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 4,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 30 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&range=price:eq:20
-
-200
-{
-  "edges": [
-    {
-      "version": 3,
-      "source": "alice",
-      "target": "cup",
-      "properties": { "price": 20, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&range=price:gt:10
-
-200
-{
-  "edges": [
-    {
-      "version": 3,
-      "source": "alice",
-      "target": "cup",
-      "properties": { "price": 20, "memo": null }
-    },
-    {
-      "version": 4,
-      "source": "alice",
       "target": "phone",
-      "properties": { "price": 30, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&range=price:gte:10
-
-200
-{
-  "edges": [
-    {
-      "version": 2,
-      "source": "alice",
-      "target": "book",
-      "properties": { "price": 10, "memo": null }
-    },
-    {
-      "version": 3,
-      "source": "alice",
-      "target": "cup",
-      "properties": { "price": 20, "memo": null }
-    },
-    {
-      "version": 4,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": 30, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&range=price:lt:20
-
-200
-{
-  "edges": [
-    {
-      "version": 2,
-      "source": "alice",
-      "target": "book",
-      "properties": { "price": 10, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&range=price:lte:20
-
-200
-{
-  "edges": [
-    {
-      "version": 2,
-      "source": "alice",
-      "target": "book",
-      "properties": { "price": 10, "memo": null }
-    },
-    {
-      "version": 3,
-      "source": "alice",
-      "target": "cup",
-      "properties": { "price": 20, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&range=price:bt:10,20
-
-200
-{
-  "edges": [
-    {
-      "version": 2,
-      "source": "alice",
-      "target": "book",
-      "properties": { "price": 10, "memo": null }
-    },
-    {
-      "version": 3,
-      "source": "alice",
-      "target": "cup",
-      "properties": { "price": 20, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-### A range means the same on a descending index
-
-<details>
-<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 1, "source": "alice", "target": "gum" }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 2,
-        "source": "alice",
-        "target": "book",
-        "properties": { "price": 10 }
-      }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 3,
-        "source": "alice",
-        "target": "cup",
-        "properties": { "price": 20 }
-      }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 4,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 30 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&range=version:gt:2
-
-200
-{
-  "edges": [
-    {
-      "version": 4,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": 30, "memo": null }
-    },
-    {
-      "version": 3,
-      "source": "alice",
-      "target": "cup",
-      "properties": { "price": 20, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&range=version:lte:2
-
-200
-{
-  "edges": [
-    {
-      "version": 2,
-      "source": "alice",
-      "target": "book",
-      "properties": { "price": 10, "memo": null }
-    },
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "gum",
       "properties": { "price": null, "memo": null }
     }
   ],
@@ -7150,71 +6809,86 @@ GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&range
 }
 ```
 
+</details>
+
+### PUT changes only what it is given and raises the revision
+
+<details>
+<summary><code>PUT /collections/likes</code> → 200 OK</summary>
+
 ```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&range=version:bt:2,3
+# when
+PUT /v4/databases/shop/collections/likes
+{ "description": "Who likes what" }
 
 200
 {
-  "edges": [
-    {
-      "version": 3,
-      "source": "alice",
-      "target": "cup",
-      "properties": { "price": 20, "memo": null }
-    },
-    {
-      "version": 2,
-      "source": "alice",
-      "target": "book",
-      "properties": { "price": 10, "memo": null }
-    }
-  ],
-  "nextCursor": null
+  "database": "shop",
+  "collection": "likes",
+  "schema": {
+    "type": "edge",
+    "source": { "type": "string", "description": "" },
+    "target": { "type": "string", "description": "" },
+    "properties": [
+      {
+        "name": "price",
+        "type": "long",
+        "nullable": true,
+        "description": ""
+      },
+      {
+        "name": "memo",
+        "type": "string",
+        "nullable": true,
+        "description": ""
+      }
+    ],
+    "direction": "both",
+    "indexes": [
+      {
+        "name": "recent",
+        "fields": [{ "name": "version", "order": "desc" }],
+        "description": ""
+      },
+      {
+        "name": "cheap",
+        "fields": [{ "name": "price", "order": "asc" }],
+        "description": ""
+      }
+    ]
+  },
+  "storage": "actionbase.data",
+  "mode": "sync",
+  "description": "Who likes what",
+  "active": true,
+  "audit": {
+    "revision": 2,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
 }
 ```
 
 </details>
 
-### A filter works on properties outside the index
+### An old edge shows null for a property added later
 
 <details>
-<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
+<summary><code>PUT /collections/users</code> → 200 OK</summary>
 
 ```http wrap
 # given
-POST /v4/databases/shop/collections/likes/edges
+POST /v4/databases/shop/collections/users/vertices
 {
   "operations": [
     {
       "op": "insert",
-      "edge": { "version": 1, "source": "alice", "target": "gum" }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 2,
-        "source": "alice",
-        "target": "book",
-        "properties": { "price": 10 }
-      }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 3,
-        "source": "alice",
-        "target": "cup",
-        "properties": { "price": 20 }
-      }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 4,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 30 }
+      "vertex": {
+        "version": 1,
+        "id": "alice",
+        "properties": { "age": 30 }
       }
     }
   ]
@@ -7223,22 +6897,201 @@ POST /v4/databases/shop/collections/likes/edges
 
 ```http wrap
 # when
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&filter=price:in:10,30
+PUT /v4/databases/shop/collections/users
+{
+  "schema": {
+    "type": "vertex",
+    "id": { "type": "string" },
+    "properties": [
+      { "name": "age", "type": "long" },
+      { "name": "job", "type": "string" }
+    ]
+  }
+}
+
+200
+{
+  "database": "shop",
+  "collection": "users",
+  "schema": {
+    "type": "vertex",
+    "id": { "type": "string", "description": "" },
+    "properties": [
+      {
+        "name": "age",
+        "type": "long",
+        "nullable": true,
+        "description": ""
+      },
+      {
+        "name": "job",
+        "type": "string",
+        "nullable": true,
+        "description": ""
+      }
+    ]
+  },
+  "storage": "actionbase.data",
+  "mode": "sync",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 2,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/users/vertices?ids=alice
+
+200
+{
+  "vertices": [
+    {
+      "version": 1,
+      "id": "alice",
+      "properties": { "age": 30, "job": null }
+    }
+  ]
+}
+```
+
+</details>
+
+### A collection can be deleted once it is inactive
+
+<details>
+<summary><code>DELETE /queues/mails</code> → 204 No Content</summary>
+
+```http wrap
+# given
+PUT /v4/databases/shop/queues/mails
+{ "active": false }
+```
+
+```http wrap
+# when
+DELETE /v4/databases/shop/queues/mails
+
+204
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/queues/mails
+
+404
+{
+  "error": {
+    "code": "not_found",
+    "message": "Queue 'shop.mails' does not exist"
+  }
+}
+```
+
+</details>
+
+### An alias can be pointed at a new collection and the old one keeps its edges
+
+<details>
+<summary><code>PUT /aliases/hearts</code> → 200 OK</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/hearts/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 1, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+```
+
+```http wrap
+# given
+POST /v4/databases/shop/collections
+{
+  "collection": "likes_v2",
+  "schema": {
+    "type": "edge",
+    "source": { "type": "string" },
+    "target": { "type": "string" }
+  }
+}
+```
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes_v2/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 2, "source": "alice", "target": "book" }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+PUT /v4/databases/shop/aliases/hearts
+{ "collection": "likes_v2" }
+
+200
+{
+  "database": "shop",
+  "alias": "hearts",
+  "collection": "likes_v2",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 2,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/hearts/edges?source=alice&target=phone,book
 
 200
 {
   "edges": [
     {
-      "version": 4,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": 30, "memo": null }
-    },
-    {
       "version": 2,
       "source": "alice",
       "target": "book",
-      "properties": { "price": 10, "memo": null }
+      "properties": {}
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone,book
+
+200
+{
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "price": null, "memo": null }
     }
   ],
   "nextCursor": null
@@ -7247,10 +7100,154 @@ GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&filte
 
 </details>
 
-### The same edge shows from the other direction
+### A definition shows the defaults of what was left out
 
 <details>
-<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
+<summary><code>POST /collections</code> → 201 Created</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/collections
+{
+  "collection": "wishes",
+  "schema": {
+    "type": "edge",
+    "source": { "type": "string" },
+    "target": { "type": "long" },
+    "properties": [{ "name": "price", "type": "long" }],
+    "indexes": [{ "name": "cheap", "fields": [{ "name": "price" }] }]
+  }
+}
+
+201
+{
+  "database": "shop",
+  "collection": "wishes",
+  "schema": {
+    "type": "edge",
+    "source": { "type": "string", "description": "" },
+    "target": { "type": "long", "description": "" },
+    "properties": [
+      {
+        "name": "price",
+        "type": "long",
+        "nullable": true,
+        "description": ""
+      }
+    ],
+    "direction": "both",
+    "indexes": [
+      {
+        "name": "cheap",
+        "fields": [{ "name": "price", "order": "asc" }],
+        "description": ""
+      }
+    ]
+  },
+  "storage": "actionbase.data",
+  "mode": "sync",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
+}
+```
+
+</details>
+
+### A list shows only its own kind
+
+<details>
+<summary><code>GET /aliases</code> → 200 OK</summary>
+
+```http wrap
+# when
+GET /v4/databases/shop/aliases
+
+200
+{
+  "aliases": [
+    {
+      "database": "shop",
+      "alias": "hearts",
+      "collection": "likes",
+      "description": "",
+      "active": true,
+      "audit": {
+        "revision": 1,
+        "createdAt": 0,
+        "createdBy": "anonymous",
+        "updatedAt": 0,
+        "updatedBy": "anonymous"
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/queues
+
+200
+{
+  "queues": [
+    {
+      "database": "shop",
+      "queue": "mails",
+      "partitions": 1,
+      "storage": "actionbase.data",
+      "description": "",
+      "active": true,
+      "audit": {
+        "revision": 1,
+        "createdAt": 0,
+        "createdBy": "anonymous",
+        "updatedAt": 0,
+        "updatedBy": "anonymous"
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/mails
+
+404
+{
+  "error": {
+    "code": "not_found",
+    "message": "Collection 'shop.mails' does not exist"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/hearts
+
+404
+{
+  "error": {
+    "code": "not_found",
+    "message": "Collection 'shop.hearts' does not exist"
+  }
+}
+```
+
+</details>
+
+### A query through an alias reads its collection
+
+<details>
+<summary><code>GET /collections/hearts/indexes/recent/edges</code> → 200 OK</summary>
 
 ```http wrap
 # given
@@ -7260,10 +7257,6 @@ POST /v4/databases/shop/collections/likes/edges
     {
       "op": "insert",
       "edge": { "version": 1, "source": "alice", "target": "phone" }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": 2, "source": "bob", "target": "phone" }
     }
   ]
 }
@@ -7271,17 +7264,11 @@ POST /v4/databases/shop/collections/likes/edges
 
 ```http wrap
 # when
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?target=phone
+GET /v4/databases/shop/collections/hearts/indexes/recent/edges?source=alice
 
 200
 {
   "edges": [
-    {
-      "version": 2,
-      "source": "bob",
-      "target": "phone",
-      "properties": { "price": null, "memo": null }
-    },
     {
       "version": 1,
       "source": "alice",
@@ -7295,23 +7282,66 @@ GET /v4/databases/shop/collections/likes/indexes/recent/edges?target=phone
 
 ```http wrap
 # then
-GET /v4/databases/shop/collections/likes/edges/count?target=phone,cup
+GET /v4/databases/shop/collections/hearts/edges/count?target=phone
 
 200
-{
-  "counts": [
-    { "node": "phone", "count": 2 },
-    { "node": "cup", "count": 0 }
-  ]
-}
+{ "counts": [{ "node": "phone", "count": 1 }] }
 ```
 
 </details>
 
-### Many sources and targets are read at once and missing edges are left out
+### An active alias can be deleted and its collection stays
 
 <details>
-<summary><code>GET /collections/likes/edges</code> → 200 OK</summary>
+<summary><code>DELETE /aliases/hearts</code> → 204 No Content</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/hearts/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 1, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+DELETE /v4/databases/shop/aliases/hearts
+
+204
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/hearts/edges/count?source=alice
+
+404
+{
+  "error": {
+    "code": "not_found",
+    "message": "'shop.hearts' does not exist"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 1 }] }
+```
+
+</details>
+
+### A collection made active again still has its edges
+
+<details>
+<summary><code>PUT /collections/likes</code> → 200 OK</summary>
 
 ```http wrap
 # given
@@ -7321,474 +7351,6 @@ POST /v4/databases/shop/collections/likes/edges
     {
       "op": "insert",
       "edge": { "version": 1, "source": "alice", "target": "phone" }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": 2, "source": "bob", "target": "cup" }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-GET /v4/databases/shop/collections/likes/edges?source=alice,bob&target=phone,cup
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": null, "memo": null }
-    },
-    {
-      "version": 2,
-      "source": "bob",
-      "target": "cup",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-### Pages neither skip nor repeat edges with the same version
-
-<details>
-<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 7, "source": "alice", "target": "phone" }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": 7, "source": "alice", "target": "cup2" }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": 7, "source": "alice", "target": "cup" }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": 7, "source": "alice", "target": "cup10" }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": 7, "source": "alice", "target": "cup1" }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": 7, "source": "bob", "target": "cup1" }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&limit=1
-
-200
-{
-  "edges": [
-    {
-      "version": 7,
-      "source": "alice",
-      "target": "cup",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": "03_________4NGN1cAA"
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&limit=2&cursor=03_________4NGN1cAA
-
-200
-{
-  "edges": [
-    {
-      "version": 7,
-      "source": "alice",
-      "target": "cup1",
-      "properties": { "price": null, "memo": null }
-    },
-    {
-      "version": 7,
-      "source": "alice",
-      "target": "cup10",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": "03_________4NGN1cDEwAA"
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&limit=2&cursor=03_________4NGN1cDEwAA
-
-200
-{
-  "edges": [
-    {
-      "version": 7,
-      "source": "alice",
-      "target": "cup2",
-      "properties": { "price": null, "memo": null }
-    },
-    {
-      "version": 7,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-### A cursor stays inside its range when read from the target
-
-<details>
-<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 8, "source": "dave", "target": "phone" }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": 7, "source": "carol", "target": "phone" }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": 7, "source": "bob", "target": "phone" }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": 6, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?target=phone&range=version:eq:7&limit=1
-
-200
-{
-  "edges": [
-    {
-      "version": 7,
-      "source": "bob",
-      "target": "phone",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": "03_________4NGJvYgA"
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?target=phone&range=version:eq:7&limit=1&cursor=03_________4NGJvYgA
-
-200
-{
-  "edges": [
-    {
-      "version": 7,
-      "source": "carol",
-      "target": "phone",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?target=phone&limit=2&cursor=03_________4NGJvYgA
-
-200
-{
-  "edges": [
-    {
-      "version": 7,
-      "source": "carol",
-      "target": "phone",
-      "properties": { "price": null, "memo": null }
-    },
-    {
-      "version": 6,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-### A page that a filter empties still leads to the next one
-
-<details>
-<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 3,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 30 }
-      }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 2,
-        "source": "alice",
-        "target": "cup",
-        "properties": { "price": 20 }
-      }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "book",
-        "properties": { "price": 10 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&filter=price:lte:10&limit=2
-
-200
-{ "edges": [], "nextCursor": "03_________9NGN1cAA" }
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&filter=price:lte:10&limit=2&cursor=03_________9NGN1cAA
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "book",
-      "properties": { "price": 10, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-### An edge moves between the groups of an index with two fields
-
-<details>
-<summary><code>POST /collections/follows/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/follows/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": 1,
-        "target": 10,
-        "properties": { "close": false }
-      }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 2,
-        "source": 1,
-        "target": 20,
-        "properties": { "close": true }
-      }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 3,
-        "source": 1,
-        "target": 30,
-        "properties": { "close": false }
-      }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 4,
-        "source": 1,
-        "target": 40,
-        "properties": { "close": true }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/follows/edges
-{
-  "operations": [
-    {
-      "op": "update",
-      "edge": {
-        "version": 5,
-        "source": 1,
-        "target": 10,
-        "properties": { "close": true }
-      }
-    }
-  ]
-}
-
-200
-{ "results": [{ "status": "updated", "source": 1, "target": 10 }] }
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/follows/indexes/close/edges?source=1&range=close:eq:true
-
-200
-{
-  "edges": [
-    {
-      "version": 5,
-      "source": 1,
-      "target": 10,
-      "properties": { "close": true }
-    },
-    {
-      "version": 4,
-      "source": 1,
-      "target": 40,
-      "properties": { "close": true }
-    },
-    {
-      "version": 2,
-      "source": 1,
-      "target": 20,
-      "properties": { "close": true }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/follows/indexes/close/edges?source=1&range=close:eq:false
-
-200
-{
-  "edges": [
-    {
-      "version": 3,
-      "source": 1,
-      "target": 30,
-      "properties": { "close": false }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/follows/indexes/close/edges?source=1&range=close:eq:true;version:lt:5
-
-200
-{
-  "edges": [
-    {
-      "version": 4,
-      "source": 1,
-      "target": 40,
-      "properties": { "close": true }
-    },
-    {
-      "version": 2,
-      "source": 1,
-      "target": 20,
-      "properties": { "close": true }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-### A cursor still works when its edge is gone and a newer one was added
-
-<details>
-<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 1, "source": "alice", "target": "book" }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": 2, "source": "alice", "target": "cup" }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": 3, "source": "alice", "target": "phone" }
     }
   ]
 }
@@ -7796,36 +7358,62 @@ POST /v4/databases/shop/collections/likes/edges
 
 ```http wrap
 # given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "delete",
-      "edge": { "version": 4, "source": "alice", "target": "cup" }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": 5, "source": "alice", "target": "gum" }
-    }
-  ]
-}
+PUT /v4/databases/shop/collections/likes
+{ "active": false }
 ```
 
 ```http wrap
 # when
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&limit=2&cursor=03_________9NGN1cAA
+PUT /v4/databases/shop/collections/likes
+{ "active": true }
 
 200
 {
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "book",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
+  "database": "shop",
+  "collection": "likes",
+  "schema": {
+    "type": "edge",
+    "source": { "type": "string", "description": "" },
+    "target": { "type": "string", "description": "" },
+    "properties": [
+      {
+        "name": "price",
+        "type": "long",
+        "nullable": true,
+        "description": ""
+      },
+      {
+        "name": "memo",
+        "type": "string",
+        "nullable": true,
+        "description": ""
+      }
+    ],
+    "direction": "both",
+    "indexes": [
+      {
+        "name": "recent",
+        "fields": [{ "name": "version", "order": "desc" }],
+        "description": ""
+      },
+      {
+        "name": "cheap",
+        "fields": [{ "name": "price", "order": "asc" }],
+        "description": ""
+      }
+    ]
+  },
+  "storage": "actionbase.data",
+  "mode": "sync",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 3,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
 }
 ```
 
@@ -7837,21 +7425,9 @@ GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice
 {
   "edges": [
     {
-      "version": 5,
-      "source": "alice",
-      "target": "gum",
-      "properties": { "price": null, "memo": null }
-    },
-    {
-      "version": 3,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": null, "memo": null }
-    },
-    {
       "version": 1,
       "source": "alice",
-      "target": "book",
+      "target": "phone",
       "properties": { "price": null, "memo": null }
     }
   ],
@@ -7859,60 +7435,109 @@ GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice
 }
 ```
 
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?target=phone
+
+200
+{ "counts": [{ "node": "phone", "count": 1 }] }
+```
+
 </details>
 
-### A page that is exactly full is the last one
+### A collection created again under its old name shows its old rows
 
 <details>
-<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
+<summary><code>POST /collections</code> → 201 Created</summary>
 
 ```http wrap
 # given
-POST /v4/databases/shop/collections/likes/edges
+POST /v4/databases/shop/collections/users/vertices
 {
   "operations": [
     {
       "op": "insert",
-      "edge": { "version": 1, "source": "alice", "target": "book" }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": 2, "source": "alice", "target": "cup" }
+      "vertex": {
+        "version": 1,
+        "id": "alice",
+        "properties": { "age": 30 }
+      }
     }
   ]
 }
 ```
 
 ```http wrap
+# given
+PUT /v4/databases/shop/collections/users
+{ "active": false }
+```
+
+```http wrap
+# given
+DELETE /v4/databases/shop/collections/users
+```
+
+```http wrap
 # when
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&limit=2
+POST /v4/databases/shop/collections
+{
+  "collection": "users",
+  "schema": {
+    "type": "vertex",
+    "id": { "type": "string" },
+    "properties": [{ "name": "age", "type": "long" }]
+  }
+}
+
+201
+{
+  "database": "shop",
+  "collection": "users",
+  "schema": {
+    "type": "vertex",
+    "id": { "type": "string", "description": "" },
+    "properties": [
+      {
+        "name": "age",
+        "type": "long",
+        "nullable": true,
+        "description": ""
+      }
+    ]
+  },
+  "storage": "actionbase.data",
+  "mode": "sync",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/users/vertices?ids=alice
 
 200
 {
-  "edges": [
-    {
-      "version": 2,
-      "source": "alice",
-      "target": "cup",
-      "properties": { "price": null, "memo": null }
-    },
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "book",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
+  "vertices": [
+    { "version": 1, "id": "alice", "properties": { "age": 30 } }
+  ]
 }
 ```
 
 </details>
 
-### An edge without the indexed value comes first in ascending and last in descending order
+### An index added later has only the edges written after it
 
 <details>
-<summary><code>GET /collections/wishes/indexes/up/edges</code> → 200 OK</summary>
+<summary><code>POST /collections/wishes/edges</code> → 200 OK</summary>
 
 ```http wrap
 # given
@@ -7923,14 +7548,7 @@ POST /v4/databases/shop/collections
     "type": "edge",
     "source": { "type": "string" },
     "target": { "type": "string" },
-    "properties": [{ "name": "price", "type": "long" }],
-    "indexes": [
-      { "name": "up", "fields": [{ "name": "price" }] },
-      {
-        "name": "down",
-        "fields": [{ "name": "price", "order": "desc" }]
-      }
-    ]
+    "properties": [{ "name": "price", "type": "long" }]
   }
 }
 ```
@@ -7946,20 +7564,16 @@ POST /v4/databases/shop/collections/wishes/edges
         "version": 1,
         "source": "alice",
         "target": "cup",
-        "properties": { "price": -5 }
+        "properties": { "price": 10 }
       }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": 1, "source": "alice", "target": "gum" }
     },
     {
       "op": "insert",
       "edge": {
         "version": 1,
         "source": "alice",
-        "target": "phone",
-        "properties": { "price": 7 }
+        "target": "book",
+        "properties": { "price": 20 }
       }
     }
   ]
@@ -7967,29 +7581,51 @@ POST /v4/databases/shop/collections/wishes/edges
 ```
 
 ```http wrap
+# given
+PUT /v4/databases/shop/collections/wishes
+{
+  "schema": {
+    "type": "edge",
+    "source": { "type": "string" },
+    "target": { "type": "string" },
+    "properties": [{ "name": "price", "type": "long" }],
+    "indexes": [{ "name": "cheap", "fields": [{ "name": "price" }] }]
+  }
+}
+```
+
+```http wrap
 # when
-GET /v4/databases/shop/collections/wishes/indexes/up/edges?source=alice
+POST /v4/databases/shop/collections/wishes/edges
+{
+  "operations": [
+    {
+      "op": "update",
+      "edge": { "version": 2, "source": "alice", "target": "book" }
+    }
+  ]
+}
+
+200
+{
+  "results": [
+    { "status": "updated", "source": "alice", "target": "book" }
+  ]
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/wishes/indexes/cheap/edges?source=alice
 
 200
 {
   "edges": [
     {
-      "version": 1,
+      "version": 2,
       "source": "alice",
-      "target": "gum",
-      "properties": { "price": null }
-    },
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "cup",
-      "properties": { "price": -5 }
-    },
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": 7 }
+      "target": "book",
+      "properties": { "price": 20 }
     }
   ],
   "nextCursor": null
@@ -7998,58 +7634,822 @@ GET /v4/databases/shop/collections/wishes/indexes/up/edges?source=alice
 
 ```http wrap
 # then
-GET /v4/databases/shop/collections/wishes/indexes/down/edges?source=alice
+GET /v4/databases/shop/collections/wishes/edges/count?source=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 2 }] }
+```
+
+</details>
+
+### A sync write works in an async collection
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+
+```http wrap
+# given
+PUT /v4/databases/shop/collections/likes
+{ "mode": "async" }
+```
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges?mode=sync
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 1, "source": "alice", "target": "phone" }
+    }
+  ]
+}
 
 200
 {
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": 7 }
-    },
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "cup",
-      "properties": { "price": -5 }
-    },
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "gum",
-      "properties": { "price": null }
-    }
-  ],
-  "nextCursor": null
+  "results": [
+    { "status": "created", "source": "alice", "target": "phone" }
+  ]
 }
 ```
 
 ```http wrap
 # then
-GET /v4/databases/shop/collections/wishes/indexes/down/edges?source=alice&range=price:lt:7
+GET /v4/databases/shop/collections/likes/edges/count?source=alice
 
 200
+{ "counts": [{ "node": "alice", "count": 1 }] }
+```
+
+</details>
+
+## A bad request is refused with a reason and changes nothing
+
+### One wrong type refuses the whole request
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
 {
-  "edges": [
+  "operations": [
     {
-      "version": 1,
-      "source": "alice",
-      "target": "cup",
-      "properties": { "price": -5 }
+      "op": "insert",
+      "edge": { "version": 1, "source": "alice", "target": "cup" }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "price": "cheap" }
+      }
     }
-  ],
-  "nextCursor": null
+  ]
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "'price' must be long, got 'cheap'"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 0 }] }
+```
+
+</details>
+
+### A wrong value in a request is named
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "upsert",
+      "edge": { "version": 1, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "'operations.op' cannot be 'upsert'"
+  }
 }
 ```
 
 </details>
 
-### Numbers below zero and fractions keep their order in an index
+### A missing field in a request is named
 
 <details>
-<summary><code>GET /collections/ratings/indexes/score/edges</code> → 200 OK</summary>
+<summary><code>POST /collections/likes/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    { "op": "insert", "edge": { "source": "alice", "target": "phone" } }
+  ]
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "'operations.edge.version' is missing or has the wrong shape"
+  }
+}
+```
+
+</details>
+
+### An object is not a string
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": { "name": "alice" },
+        "target": "phone"
+      }
+    }
+  ]
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "'source' must be string, got '{name=alice}'"
+  }
+}
+```
+
+</details>
+
+### A property outside the schema is refused
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "color": "red" }
+      }
+    }
+  ]
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "Unknown property 'color'"
+  }
+}
+```
+
+</details>
+
+### A missing required property is refused
+
+<details>
+<summary><code>POST /collections/views/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/views/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 1, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "Property 'at' is required"
+  }
+}
+```
+
+</details>
+
+### A range that skips an index field is refused
+
+<details>
+<summary><code>GET /collections/likes/indexes/recent/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&range=price:eq:1
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "The range of index 'recent' must follow its fields in order: [version]"
+  }
+}
+```
+
+</details>
+
+### A missing collection is a 404
+
+<details>
+<summary><code>GET /collections/nope/edges/count</code> → Expected 404 Not Found</summary>
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/nope/edges/count?source=alice
+
+404
+{
+  "error": {
+    "code": "not_found",
+    "message": "'shop.nope' does not exist"
+  }
+}
+```
+
+</details>
+
+### A name cannot be created twice
+
+<details>
+<summary><code>POST /queues</code> → Expected 409 Conflict</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/queues
+{ "queue": "likes" }
+
+409
+{
+  "error": {
+    "code": "conflict",
+    "message": "'shop/likes' already exists"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes
+
+200
+{
+  "database": "shop",
+  "collection": "likes",
+  "schema": {
+    "type": "edge",
+    "source": { "type": "string", "description": "" },
+    "target": { "type": "string", "description": "" },
+    "properties": [
+      {
+        "name": "price",
+        "type": "long",
+        "nullable": true,
+        "description": ""
+      },
+      {
+        "name": "memo",
+        "type": "string",
+        "nullable": true,
+        "description": ""
+      }
+    ],
+    "direction": "both",
+    "indexes": [
+      {
+        "name": "recent",
+        "fields": [{ "name": "version", "order": "desc" }],
+        "description": ""
+      },
+      {
+        "name": "cheap",
+        "fields": [{ "name": "price", "order": "asc" }],
+        "description": ""
+      }
+    ]
+  },
+  "storage": "actionbase.data",
+  "mode": "sync",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
+}
+```
+
+</details>
+
+### An active collection cannot be deleted
+
+<details>
+<summary><code>DELETE /collections/users</code> → Expected 409 Conflict</summary>
+
+```http wrap
+# when
+DELETE /v4/databases/shop/collections/users
+
+409
+{
+  "error": {
+    "code": "conflict",
+    "message": "Deactivate it before deleting it"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/users
+
+200
+{
+  "database": "shop",
+  "collection": "users",
+  "schema": {
+    "type": "vertex",
+    "id": { "type": "string", "description": "" },
+    "properties": [
+      {
+        "name": "age",
+        "type": "long",
+        "nullable": true,
+        "description": ""
+      },
+      {
+        "name": "city",
+        "type": "string",
+        "nullable": true,
+        "description": ""
+      }
+    ]
+  },
+  "storage": "actionbase.data",
+  "mode": "sync",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
+}
+```
+
+</details>
+
+### The type of a property cannot change
+
+<details>
+<summary><code>PUT /collections/users</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+PUT /v4/databases/shop/collections/users
+{
+  "schema": {
+    "type": "vertex",
+    "id": { "type": "string" },
+    "properties": [{ "name": "age", "type": "string" }]
+  }
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "The type of property 'age' cannot change"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/users
+
+200
+{
+  "database": "shop",
+  "collection": "users",
+  "schema": {
+    "type": "vertex",
+    "id": { "type": "string", "description": "" },
+    "properties": [
+      {
+        "name": "age",
+        "type": "long",
+        "nullable": true,
+        "description": ""
+      },
+      {
+        "name": "city",
+        "type": "string",
+        "nullable": true,
+        "description": ""
+      }
+    ]
+  },
+  "storage": "actionbase.data",
+  "mode": "sync",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
+}
+```
+
+</details>
+
+### A required property cannot be added later
+
+<details>
+<summary><code>PUT /collections/users</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+PUT /v4/databases/shop/collections/users
+{
+  "schema": {
+    "type": "vertex",
+    "id": { "type": "string" },
+    "properties": [
+      { "name": "age", "type": "long" },
+      { "name": "city", "type": "string", "nullable": false }
+    ]
+  }
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "Property 'city' must be nullable, because rows may be stored without it"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/users
+
+200
+{
+  "database": "shop",
+  "collection": "users",
+  "schema": {
+    "type": "vertex",
+    "id": { "type": "string", "description": "" },
+    "properties": [
+      {
+        "name": "age",
+        "type": "long",
+        "nullable": true,
+        "description": ""
+      },
+      {
+        "name": "city",
+        "type": "string",
+        "nullable": true,
+        "description": ""
+      }
+    ]
+  },
+  "storage": "actionbase.data",
+  "mode": "sync",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
+}
+```
+
+</details>
+
+### Async is refused without a WAL or an async queue
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges?mode=async
+{ "operations": [] }
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "Async mode needs a WAL or an async queue, and this server has none"
+  }
+}
+```
+
+</details>
+
+### A direction that is not stored is refused instead of answered with nothing
+
+<details>
+<summary><code>GET /collections/follows/indexes/close/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/follows/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 1, "source": 1, "target": 10 }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/follows/indexes/close/edges?target=10
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "'follows' does not store the in direction"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/follows/edges/count?target=10
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "'follows' does not store the in direction"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/follows/edges/count?source=1
+
+200
+{ "counts": [{ "node": 1, "count": 1 }] }
+```
+
+</details>
+
+### A null character in a key refuses the whole request
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 1, "source": "alice", "target": "cup" }
+    },
+    {
+      "op": "insert",
+      "edge": { "version": 1, "source": "alice", "target": "a\u0000b" }
+    }
+  ]
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "'target' must be string, got 'a\u0000b'"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 0 }] }
+```
+
+</details>
+
+### A null character in a property refuses the whole request
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 1, "source": "alice", "target": "cup" }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "memo": "a\u0000b" }
+      }
+    }
+  ]
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "'memo' must be string, got 'a\u0000b'"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 0 }] }
+```
+
+</details>
+
+### A version with a fraction is refused
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 1.9, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "'operations.edge.version' cannot be '1.9'"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 0 }] }
+```
+
+</details>
+
+### A vertex version with a fraction is refused
+
+<details>
+<summary><code>POST /collections/users/vertices</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/users/vertices
+{
+  "operations": [
+    { "op": "insert", "vertex": { "version": 1.9, "id": "alice" } }
+  ]
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "'operations.vertex.version' cannot be '1.9'"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/users/vertices?ids=alice
+
+200
+{ "vertices": [] }
+```
+
+</details>
+
+### A seq with a fraction is refused
+
+<details>
+<summary><code>POST /queues/mails/messages</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/queues/mails/messages
+{ "messages": [{ "key": "alice", "seq": 1.9, "value": "a" }] }
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "'messages.seq' cannot be '1.9'"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/queues/mails/partitions/0/messages
+
+200
+{ "messages": [], "next": null }
+```
+
+</details>
+
+### A number too large for a float is refused
+
+<details>
+<summary><code>POST /collections/ratings/edges</code> → Expected 400 Bad Request</summary>
 
 ```http wrap
 # given
@@ -8060,8 +8460,574 @@ POST /v4/databases/shop/collections
     "type": "edge",
     "source": { "type": "string" },
     "target": { "type": "string" },
-    "properties": [{ "name": "score", "type": "double" }],
-    "indexes": [{ "name": "score", "fields": [{ "name": "score" }] }]
+    "properties": [{ "name": "score", "type": "float" }]
+  }
+}
+```
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/ratings/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "cup",
+        "properties": { "score": 1.5 }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "score": 1.0e40 }
+      }
+    }
+  ]
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "'score' must be float, got '1.0E40'"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/ratings/edges/count?source=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 0 }] }
+```
+
+</details>
+
+### A double that is not a number is refused
+
+<details>
+<summary><code>POST /collections/ratings/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections
+{
+  "collection": "ratings",
+  "schema": {
+    "type": "edge",
+    "source": { "type": "string" },
+    "target": { "type": "string" },
+    "properties": [{ "name": "score", "type": "double" }]
+  }
+}
+```
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/ratings/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "score": "NaN" }
+      }
+    }
+  ]
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "'score' must be double, got 'NaN'"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/ratings/edges/count?source=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 0 }] }
+```
+
+</details>
+
+### A range delete with a filter is refused and deletes nothing
+
+<details>
+<summary><code>DELETE /collections/views/indexes/at/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/views/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "at": 10 }
+      }
+    },
+    {
+      "op": "insert",
+      "edge": {
+        "version": 2,
+        "source": "alice",
+        "target": "cup",
+        "properties": { "at": 20 }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+DELETE /v4/databases/shop/collections/views/indexes/at/edges?source=alice&range=at:lte:20&filter=target:eq:phone
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "A range delete does not take a filter"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/views/indexes/at/edges?source=alice
+
+200
+{
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "at": 10 }
+    },
+    {
+      "version": 2,
+      "source": "alice",
+      "target": "cup",
+      "properties": { "at": 20 }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+</details>
+
+### A range delete with an empty filter is refused and deletes nothing
+
+<details>
+<summary><code>DELETE /collections/views/indexes/at/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/views/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "at": 10 }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+DELETE /v4/databases/shop/collections/views/indexes/at/edges?source=alice&filter=
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "A range delete does not take a filter"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/views/indexes/at/edges?source=alice
+
+200
+{
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "at": 10 }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+</details>
+
+### A range delete with a filter without a value is refused and deletes nothing
+
+<details>
+<summary><code>DELETE /collections/views/indexes/at/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/views/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "at": 10 }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+DELETE /v4/databases/shop/collections/views/indexes/at/edges?source=alice&filter
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "A range delete does not take a filter"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/views/indexes/at/edges?source=alice
+
+200
+{
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "at": 10 }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+</details>
+
+### A range delete with filters is refused and deletes nothing
+
+<details>
+<summary><code>DELETE /collections/views/indexes/at/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/views/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "at": 10 }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+DELETE /v4/databases/shop/collections/views/indexes/at/edges?source=alice&filters=target:eq:phone
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "A range delete does not take 'filters'"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/views/indexes/at/edges?source=alice
+
+200
+{
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "at": 10 }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+</details>
+
+### A range delete with ranges is refused and deletes nothing
+
+<details>
+<summary><code>DELETE /collections/views/indexes/at/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/views/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "at": 10 }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+DELETE /v4/databases/shop/collections/views/indexes/at/edges?source=alice&ranges=at:lte:10
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "A range delete does not take 'ranges'"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/views/indexes/at/edges?source=alice
+
+200
+{
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "at": 10 }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+</details>
+
+### A range delete with a cursor is refused and deletes nothing
+
+<details>
+<summary><code>DELETE /collections/views/indexes/at/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/views/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "at": 10 }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+DELETE /v4/databases/shop/collections/views/indexes/at/edges?source=alice&cursor=abc
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "A range delete does not take 'cursor'"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/views/indexes/at/edges?source=alice
+
+200
+{
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "at": 10 }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+</details>
+
+### A range delete with an unknown parameter next to known ones is refused and deletes nothing
+
+<details>
+<summary><code>DELETE /collections/views/indexes/at/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/views/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "at": 10 }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+DELETE /v4/databases/shop/collections/views/indexes/at/edges?source=alice&range=at:lte:20&limit=1&dryRun=true
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "A range delete does not take 'dryRun'"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/views/indexes/at/edges?source=alice
+
+200
+{
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "at": 10 }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+</details>
+
+### An unknown field is refused, so a typo does not pass
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "phone",
+        "propertes": { "price": 10 }
+      }
+    }
+  ]
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "Unknown field 'propertes'"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
+
+200
+{ "edges": [], "nextCursor": null }
+```
+
+</details>
+
+### A number too large for its type is refused
+
+<details>
+<summary><code>POST /collections/ratings/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections
+{
+  "collection": "ratings",
+  "schema": {
+    "type": "edge",
+    "source": { "type": "string" },
+    "target": { "type": "string" },
+    "properties": [{ "name": "stars", "type": "byte" }]
   }
 }
 ```
@@ -8077,34 +9043,7 @@ POST /v4/databases/shop/collections/ratings/edges
         "version": 1,
         "source": "alice",
         "target": "phone",
-        "properties": { "score": 10.5 }
-      }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "cup",
-        "properties": { "score": -0.5 }
-      }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "book",
-        "properties": { "score": -2.5 }
-      }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "gum",
-        "properties": { "score": 0.25 }
+        "properties": { "stars": 127 }
       }
     }
   ]
@@ -8113,43 +9052,33 @@ POST /v4/databases/shop/collections/ratings/edges
 
 ```http wrap
 # when
-GET /v4/databases/shop/collections/ratings/indexes/score/edges?source=alice
-
-200
+POST /v4/databases/shop/collections/ratings/edges
 {
-  "edges": [
+  "operations": [
     {
-      "version": 1,
-      "source": "alice",
-      "target": "book",
-      "properties": { "score": -2.5 }
-    },
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "cup",
-      "properties": { "score": -0.5 }
-    },
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "gum",
-      "properties": { "score": 0.25 }
-    },
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "score": 10.5 }
+      "op": "update",
+      "edge": {
+        "version": 2,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "stars": 128 }
+      }
     }
-  ],
-  "nextCursor": null
+  ]
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "'stars' must be byte, got '128'"
+  }
 }
 ```
 
 ```http wrap
 # then
-GET /v4/databases/shop/collections/ratings/indexes/score/edges?source=alice&range=score:bt:-0.5,0.25
+GET /v4/databases/shop/collections/ratings/edges?source=alice&target=phone
 
 200
 {
@@ -8157,14 +9086,8 @@ GET /v4/databases/shop/collections/ratings/indexes/score/edges?source=alice&rang
     {
       "version": 1,
       "source": "alice",
-      "target": "cup",
-      "properties": { "score": -0.5 }
-    },
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "gum",
-      "properties": { "score": 0.25 }
+      "target": "phone",
+      "properties": { "stars": 127 }
     }
   ],
   "nextCursor": null
@@ -8173,65 +9096,122 @@ GET /v4/databases/shop/collections/ratings/indexes/score/edges?source=alice&rang
 
 </details>
 
-### A string range matches the whole value, not its beginning
+### A boolean must be true or false
 
 <details>
-<summary><code>GET /collections/tags/indexes/label/edges</code> → 200 OK</summary>
+<summary><code>POST /collections/follows/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/follows/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": 1,
+        "target": 10,
+        "properties": { "close": "yes" }
+      }
+    }
+  ]
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "'close' must be boolean, got 'yes'"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/follows/edges/count?source=1
+
+200
+{ "counts": [{ "node": 1, "count": 0 }] }
+```
+
+</details>
+
+### A source must have the type of the schema, in a write and in a query
+
+<details>
+<summary><code>POST /collections/follows/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/follows/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 1, "source": "alice", "target": 10 }
+    }
+  ]
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "'source' must be long, got 'alice'"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/follows/edges/count?source=alice
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "'source' must be long, got 'alice'"
+  }
+}
+```
+
+</details>
+
+### A required property cannot be cleared by an update
+
+<details>
+<summary><code>POST /collections/rents/edges</code> → Expected 400 Bad Request</summary>
 
 ```http wrap
 # given
 POST /v4/databases/shop/collections
 {
-  "collection": "tags",
+  "collection": "rents",
   "schema": {
     "type": "edge",
     "source": { "type": "string" },
     "target": { "type": "string" },
-    "properties": [{ "name": "label", "type": "string" }],
-    "indexes": [{ "name": "label", "fields": [{ "name": "label" }] }]
+    "properties": [
+      { "name": "due", "type": "long", "nullable": false },
+      { "name": "memo", "type": "string" }
+    ]
   }
 }
 ```
 
 ```http wrap
 # given
-POST /v4/databases/shop/collections/tags/edges
+POST /v4/databases/shop/collections/rents/edges
 {
   "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "label": "red" }
-      }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "cup",
-        "properties": { "label": "red:dark" }
-      }
-    },
     {
       "op": "insert",
       "edge": {
         "version": 1,
         "source": "alice",
         "target": "book",
-        "properties": { "label": "redder" }
-      }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "gum",
-        "properties": { "label": "" }
+        "properties": { "due": 7 }
       }
     }
   ]
@@ -8240,260 +9220,51 @@ POST /v4/databases/shop/collections/tags/edges
 
 ```http wrap
 # when
-GET /v4/databases/shop/collections/tags/indexes/label/edges?source=alice&range=label:eq:red
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "label": "red" }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/tags/indexes/label/edges?source=alice&range=label:eq:red:dark
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "cup",
-      "properties": { "label": "red:dark" }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/tags/indexes/label/edges?source=alice&range=label:gt:red
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "cup",
-      "properties": { "label": "red:dark" }
-    },
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "book",
-      "properties": { "label": "redder" }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/tags/indexes/label/edges?source=alice&range=label:eq:
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "gum",
-      "properties": { "label": "" }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-### A scan of one node never shows a node with a longer name
-
-<details>
-<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
+POST /v4/databases/shop/collections/rents/edges
 {
   "operations": [
     {
-      "op": "insert",
-      "edge": { "version": 1, "source": "al", "target": "cup" }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": 1, "source": "alice", "target": "phone" }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": 1, "source": "하늘", "target": "책" }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=al
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "al",
-      "target": "cup",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?target=책
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "하늘",
-      "target": "책",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=al,하늘
-
-200
-{
-  "counts": [
-    { "node": "al", "count": 1 },
-    { "node": "하늘", "count": 1 }
-  ]
-}
-```
-
-</details>
-
-### Every condition of a filter must hold
-
-<details>
-<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 1, "source": "alice", "target": "gum" }
-    },
-    {
-      "op": "insert",
+      "op": "update",
       "edge": {
         "version": 2,
         "source": "alice",
         "target": "book",
-        "properties": { "price": 10, "memo": "gift" }
+        "properties": { "memo": "late" }
       }
     },
     {
-      "op": "insert",
+      "op": "update",
       "edge": {
         "version": 3,
         "source": "alice",
-        "target": "cup",
-        "properties": { "price": 20, "memo": "gift" }
-      }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 4,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 20 }
+        "target": "book",
+        "properties": { "due": null }
       }
     }
   ]
 }
-```
 
-```http wrap
-# when
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&filter=price:bt:10,20;memo:eq:gift;version:gt:2
-
-200
+400
 {
-  "edges": [
-    {
-      "version": 3,
-      "source": "alice",
-      "target": "cup",
-      "properties": { "price": 20, "memo": "gift" }
-    }
-  ],
-  "nextCursor": null
+  "error": {
+    "code": "bad_request",
+    "message": "Property 'due' cannot be null"
+  }
 }
 ```
 
 ```http wrap
 # then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&filter=target:in:gum,phone
+GET /v4/databases/shop/collections/rents/edges?source=alice&target=book
 
 200
 {
   "edges": [
-    {
-      "version": 4,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": 20, "memo": null }
-    },
     {
       "version": 1,
       "source": "alice",
-      "target": "gum",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&range=version:gte:2&filter=price:lt:20
-
-200
-{
-  "edges": [
-    {
-      "version": 2,
-      "source": "alice",
       "target": "book",
-      "properties": { "price": 10, "memo": "gift" }
+      "properties": { "due": 7, "memo": null }
     }
   ],
   "nextCursor": null
@@ -8502,27 +9273,23 @@ GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&range
 
 </details>
 
-### A missing property never matches a filter
+### An immutable edge cannot be updated
 
 <details>
-<summary><code>GET /collections/likes/edges</code> → 200 OK</summary>
+<summary><code>POST /collections/views/edges</code> → Expected 400 Bad Request</summary>
 
 ```http wrap
 # given
-POST /v4/databases/shop/collections/likes/edges
+POST /v4/databases/shop/collections/views/edges
 {
   "operations": [
     {
       "op": "insert",
-      "edge": { "version": 1, "source": "alice", "target": "gum" }
-    },
-    {
-      "op": "insert",
       "edge": {
-        "version": 2,
+        "version": 1,
         "source": "alice",
-        "target": "cup",
-        "properties": { "price": -1 }
+        "target": "phone",
+        "properties": { "at": 10 }
       }
     }
   ]
@@ -8531,36 +9298,169 @@ POST /v4/databases/shop/collections/likes/edges
 
 ```http wrap
 # when
-GET /v4/databases/shop/collections/likes/edges?source=alice&target=gum,cup&filter=price:lt:0
+POST /v4/databases/shop/collections/views/edges
+{
+  "operations": [
+    {
+      "op": "update",
+      "edge": {
+        "version": 2,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "at": 20 }
+      }
+    }
+  ]
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "An immutable edge cannot be updated"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/views/indexes/at/edges?source=alice
 
 200
 {
   "edges": [
     {
-      "version": 2,
+      "version": 1,
       "source": "alice",
-      "target": "cup",
-      "properties": { "price": -1, "memo": null }
+      "target": "phone",
+      "properties": { "at": 10 }
     }
   ],
   "nextCursor": null
 }
 ```
 
+</details>
+
+### An immutable edge is not deleted without its index value
+
+<details>
+<summary><code>POST /collections/views/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/views/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "at": 10 }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/views/edges
+{
+  "operations": [
+    {
+      "op": "delete",
+      "edge": { "version": 2, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "Deleting an immutable edge needs its index property 'at'"
+  }
+}
+```
+
 ```http wrap
 # then
-GET /v4/databases/shop/collections/likes/edges?source=alice&target=gum,cup&filter=price:gte:0
+GET /v4/databases/shop/collections/views/indexes/at/edges?source=alice
 
 200
-{ "edges": [], "nextCursor": null }
+{
+  "edges": [
+    {
+      "version": 1,
+      "source": "alice",
+      "target": "phone",
+      "properties": { "at": 10 }
+    }
+  ],
+  "nextCursor": null
+}
 ```
 
 </details>
 
-### A key asked for twice is answered once
+### Immutable edges can only be scanned
 
 <details>
-<summary><code>GET /collections/likes/edges</code> → 200 OK</summary>
+<summary><code>GET /collections/views/edges/count</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/views/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": {
+        "version": 1,
+        "source": "alice",
+        "target": "phone",
+        "properties": { "at": 10 }
+      }
+    }
+  ]
+}
+```
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/views/edges/count?source=alice
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "Immutable edges are not counted"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/views/edges?source=alice&target=phone
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "Only edges can be read by source and target"
+  }
+}
+```
+
+</details>
+
+### Only immutable edges can be deleted by range
+
+<details>
+<summary><code>DELETE /collections/likes/indexes/recent/edges</code> → Expected 400 Bad Request</summary>
 
 ```http wrap
 # given
@@ -8577,577 +9477,1579 @@ POST /v4/databases/shop/collections/likes/edges
 
 ```http wrap
 # when
-GET /v4/databases/shop/collections/likes/edges?source=alice,alice&target=phone,phone
+DELETE /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice
 
-200
+400
 {
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=bob,alice,bob
-
-200
-{
-  "counts": [
-    { "node": "bob", "count": 0 },
-    { "node": "alice", "count": 1 }
-  ]
-}
-```
-
-</details>
-
-### A range with its bounds swapped finds nothing
-
-<details>
-<summary><code>GET /collections/likes/indexes/cheap/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 2,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 20 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&range=price:bt:30,10
-
-200
-{ "edges": [], "nextCursor": null }
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&range=version:bt:3,1
-
-200
-{ "edges": [], "nextCursor": null }
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&range=version:bt:2,2
-
-200
-{
-  "edges": [
-    {
-      "version": 2,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": 20, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-### The smallest and the largest version stay in order and in range
-
-<details>
-<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 0, "source": "alice", "target": "cup" }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 9223372036854775807,
-        "source": "alice",
-        "target": "phone"
-      }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": -9223372036854775808,
-        "source": "alice",
-        "target": "book"
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice
-
-200
-{
-  "edges": [
-    {
-      "version": 9223372036854775807,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": null, "memo": null }
-    },
-    {
-      "version": 0,
-      "source": "alice",
-      "target": "cup",
-      "properties": { "price": null, "memo": null }
-    },
-    {
-      "version": -9223372036854775808,
-      "source": "alice",
-      "target": "book",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&range=version:gt:9223372036854775807
-
-200
-{ "edges": [], "nextCursor": null }
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&range=version:gte:9223372036854775807
-
-200
-{
-  "edges": [
-    {
-      "version": 9223372036854775807,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&range=version:lte:-9223372036854775808
-
-200
-{
-  "edges": [
-    {
-      "version": -9223372036854775808,
-      "source": "alice",
-      "target": "book",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-### An edge to itself is found from both sides
-
-<details>
-<summary><code>GET /collections/likes/indexes/recent/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 1, "source": "alice", "target": "alice" }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "alice",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?target=alice
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "alice",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 1 }] }
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?target=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 1 }] }
-```
-
-</details>
-
-### An object property comes back as the JSON it was
-
-<details>
-<summary><code>GET /collections/notes/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections
-{
-  "collection": "notes",
-  "schema": {
-    "type": "edge",
-    "source": { "type": "string" },
-    "target": { "type": "string" },
-    "properties": [{ "name": "detail", "type": "object" }]
+  "error": {
+    "code": "bad_request",
+    "message": "Only immutable edges can be deleted by range"
   }
 }
 ```
 
 ```http wrap
-# given
-POST /v4/databases/shop/collections/notes/edges
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 1 }] }
+```
+
+</details>
+
+### Edges and vertices do not mix in one collection
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    { "op": "insert", "vertex": { "version": 1, "id": "alice" } }
+  ]
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "This collection stores edges, but the operation has no 'edge'"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/users/edges?source=alice&target=phone
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "Only edges can be read by source and target"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/vertices?ids=alice
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "'likes' does not store vertices"
+  }
+}
+```
+
+</details>
+
+### A multi edge needs both ends when it is inserted
+
+<details>
+<summary><code>POST /collections/orders/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/orders/edges
 {
   "operations": [
     {
       "op": "insert",
-      "edge": {
+      "edge": { "version": 1, "id": 1, "source": "alice" }
+    }
+  ]
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "Property '_target' is required"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/orders/edges?ids=1
+
+200
+{ "edges": [], "nextCursor": null }
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/orders/edges/count?source=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 0 }] }
+```
+
+</details>
+
+### A scan starts from exactly one side
+
+<details>
+<summary><code>GET /collections/likes/indexes/recent/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&target=phone
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "Give either source or target"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/recent/edges
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "Give either source or target"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "Give either source or target"
+  }
+}
+```
+
+</details>
+
+### A page holds 1 to 1000 edges
+
+<details>
+<summary><code>GET /collections/likes/indexes/recent/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&limit=0
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "limit must be in 1..1000, got 0"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&limit=1001
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "limit must be in 1..1000, got 1001"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&limit=1000
+
+200
+{ "edges": [], "nextCursor": null }
+```
+
+</details>
+
+### A condition that cannot be read is refused
+
+<details>
+<summary><code>GET /collections/likes/indexes/cheap/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&range=price:10
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "A condition looks like field:op:value, got 'price:10'"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&range=price:like:10
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "Unknown operator 'like'"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&range=price:bt:10
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "bt needs two values, got '10'"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&filter=color:eq:red
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "Unknown property 'color'"
+  }
+}
+```
+
+</details>
+
+### A range takes one stretch of the index
+
+<details>
+<summary><code>GET /collections/likes/indexes/cheap/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&range=price:in:10,20
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "A range cannot use in; use filter instead"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/follows/indexes/close/edges?source=1&range=close:gte:false;version:eq:1
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "Only the last field of a range can use an operator other than eq"
+  }
+}
+```
+
+</details>
+
+### A broken cursor is refused
+
+<details>
+<summary><code>GET /collections/likes/indexes/recent/edges</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice&cursor=!!
+
+400
+{
+  "error": { "code": "bad_request", "message": "Malformed cursor '!!'" }
+}
+```
+
+</details>
+
+### A missing index is a 404
+
+<details>
+<summary><code>GET /collections/likes/indexes/nope/edges</code> → Expected 404 Not Found</summary>
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/likes/indexes/nope/edges?source=alice
+
+404
+{
+  "error": {
+    "code": "not_found",
+    "message": "Index 'nope' does not exist"
+  }
+}
+```
+
+</details>
+
+### A partition outside the queue is refused by poll and commit
+
+<details>
+<summary><code>DELETE /queues/mails/partitions/1/messages</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/queues/mails/messages
+{ "messages": [{ "key": "alice", "seq": 1, "value": "a" }] }
+```
+
+```http wrap
+# when
+DELETE /v4/databases/shop/queues/mails/partitions/1/messages?until=9
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "partition must be in 0..0, got 1"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/queues/mails/partitions/-1/messages
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "partition must be in 0..0, got -1"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/queues/mails/partitions/0/messages
+
+200
+{ "messages": [{ "id": "0", "seq": 1, "value": "a" }], "next": 1 }
+```
+
+</details>
+
+### One message without a seq refuses the whole batch
+
+<details>
+<summary><code>POST /queues/mails/messages</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/queues/mails/messages
+{
+  "messages": [
+    { "key": "alice", "seq": 1, "value": "a" },
+    { "key": "alice", "value": "b" }
+  ]
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "'messages.seq' is missing or has the wrong shape"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/queues/mails/partitions/0/messages
+
+200
+{ "messages": [], "next": null }
+```
+
+</details>
+
+### An inactive collection cannot be read or written, but its definition can be seen
+
+<details>
+<summary><code>GET /collections/users/vertices</code> → Expected 409 Conflict</summary>
+
+```http wrap
+# given
+PUT /v4/databases/shop/collections/users
+{ "active": false }
+```
+
+```http wrap
+# when
+GET /v4/databases/shop/collections/users/vertices?ids=alice
+
+409
+{
+  "error": { "code": "conflict", "message": "'shop.users' is inactive" }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/users
+
+200
+{
+  "database": "shop",
+  "collection": "users",
+  "schema": {
+    "type": "vertex",
+    "id": { "type": "string", "description": "" },
+    "properties": [
+      {
+        "name": "age",
+        "type": "long",
+        "nullable": true,
+        "description": ""
+      },
+      {
+        "name": "city",
+        "type": "string",
+        "nullable": true,
+        "description": ""
+      }
+    ]
+  },
+  "storage": "actionbase.data",
+  "mode": "sync",
+  "description": "",
+  "active": false,
+  "audit": {
+    "revision": 2,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
+}
+```
+
+</details>
+
+### PUT cannot rename a collection over another one
+
+<details>
+<summary><code>PUT /collections/likes</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+PUT /v4/databases/shop/collections/likes
+{ "collection": "users" }
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "The name 'likes' cannot change"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes
+
+200
+{
+  "database": "shop",
+  "collection": "likes",
+  "schema": {
+    "type": "edge",
+    "source": { "type": "string", "description": "" },
+    "target": { "type": "string", "description": "" },
+    "properties": [
+      {
+        "name": "price",
+        "type": "long",
+        "nullable": true,
+        "description": ""
+      },
+      {
+        "name": "memo",
+        "type": "string",
+        "nullable": true,
+        "description": ""
+      }
+    ],
+    "direction": "both",
+    "indexes": [
+      {
+        "name": "recent",
+        "fields": [{ "name": "version", "order": "desc" }],
+        "description": ""
+      },
+      {
+        "name": "cheap",
+        "fields": [{ "name": "price", "order": "asc" }],
+        "description": ""
+      }
+    ]
+  },
+  "storage": "actionbase.data",
+  "mode": "sync",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/users
+
+200
+{
+  "database": "shop",
+  "collection": "users",
+  "schema": {
+    "type": "vertex",
+    "id": { "type": "string", "description": "" },
+    "properties": [
+      {
+        "name": "age",
+        "type": "long",
+        "nullable": true,
+        "description": ""
+      },
+      {
+        "name": "city",
+        "type": "string",
+        "nullable": true,
+        "description": ""
+      }
+    ]
+  },
+  "storage": "actionbase.data",
+  "mode": "sync",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
+}
+```
+
+</details>
+
+### PUT cannot rename an alias over another one
+
+<details>
+<summary><code>PUT /aliases/hearts</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/aliases
+{ "alias": "people", "collection": "users" }
+```
+
+```http wrap
+# when
+PUT /v4/databases/shop/aliases/hearts
+{ "alias": "people" }
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "The name 'hearts' cannot change"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/aliases/hearts
+
+200
+{
+  "database": "shop",
+  "alias": "hearts",
+  "collection": "likes",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/aliases/people
+
+200
+{
+  "database": "shop",
+  "alias": "people",
+  "collection": "users",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
+}
+```
+
+</details>
+
+### A queue has 30 partitions if none are given, and they stay
+
+<details>
+<summary><code>PUT /queues/reminders</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/queues
+{ "queue": "reminders" }
+```
+
+```http wrap
+# when
+PUT /v4/databases/shop/queues/reminders
+{ "partitions": 60 }
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "The partitions and storage of a queue cannot change"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/queues/reminders
+
+200
+{
+  "database": "shop",
+  "queue": "reminders",
+  "partitions": 30,
+  "storage": "actionbase.data",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
+}
+```
+
+</details>
+
+### A name uses small letters, digits and underscores
+
+<details>
+<summary><code>POST /collections</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/collections
+{
+  "collection": "Likes",
+  "schema": { "type": "vertex", "id": { "type": "string" } }
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "'Likes' is not a valid name. Use a-z, 0-9 and _, start with a letter, at most 64 characters"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/Likes
+
+404
+{
+  "error": {
+    "code": "not_found",
+    "message": "Collection 'shop.Likes' does not exist"
+  }
+}
+```
+
+</details>
+
+### A name has at most 64 characters
+
+<details>
+<summary><code>POST /aliases</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/aliases
+{
+  "alias": "a234567890123456789012345678901234567890123456789012345678901234",
+  "collection": "likes"
+}
+```
+
+```http wrap
+# when
+POST /v4/databases/shop/aliases
+{
+  "alias": "a2345678901234567890123456789012345678901234567890123456789012345",
+  "collection": "likes"
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "'a2345678901234567890123456789012345678901234567890123456789012345' is not a valid name. Use a-z, 0-9 and _, start with a letter, at most 64 characters"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/aliases/a234567890123456789012345678901234567890123456789012345678901234
+
+200
+{
+  "database": "shop",
+  "alias": "a234567890123456789012345678901234567890123456789012345678901234",
+  "collection": "likes",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/aliases/a2345678901234567890123456789012345678901234567890123456789012345
+
+404
+{
+  "error": {
+    "code": "not_found",
+    "message": "Alias 'shop.a2345678901234567890123456789012345678901234567890123456789012345' does not exist"
+  }
+}
+```
+
+</details>
+
+### An alias cannot point at another alias
+
+<details>
+<summary><code>POST /aliases</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/aliases
+{ "alias": "loves", "collection": "hearts" }
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "Alias target 'hearts' is not a collection of 'shop'"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/aliases/loves
+
+404
+{
+  "error": {
+    "code": "not_found",
+    "message": "Alias 'shop.loves' does not exist"
+  }
+}
+```
+
+</details>
+
+### An alias cannot be pointed at a queue
+
+<details>
+<summary><code>PUT /aliases/hearts</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+PUT /v4/databases/shop/aliases/hearts
+{ "collection": "mails" }
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "Alias target 'mails' is not a collection of 'shop'"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/aliases/hearts
+
+200
+{
+  "database": "shop",
+  "alias": "hearts",
+  "collection": "likes",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
+}
+```
+
+</details>
+
+### A collection cannot be deleted while an alias points at it
+
+<details>
+<summary><code>DELETE /collections/likes</code> → Expected 409 Conflict</summary>
+
+```http wrap
+# given
+PUT /v4/databases/shop/collections/likes
+{ "active": false }
+```
+
+```http wrap
+# when
+DELETE /v4/databases/shop/collections/likes
+
+409
+{
+  "error": {
+    "code": "conflict",
+    "message": "Still used by alias [hearts]"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes
+
+200
+{
+  "database": "shop",
+  "collection": "likes",
+  "schema": {
+    "type": "edge",
+    "source": { "type": "string", "description": "" },
+    "target": { "type": "string", "description": "" },
+    "properties": [
+      {
+        "name": "price",
+        "type": "long",
+        "nullable": true,
+        "description": ""
+      },
+      {
+        "name": "memo",
+        "type": "string",
+        "nullable": true,
+        "description": ""
+      }
+    ],
+    "direction": "both",
+    "indexes": [
+      {
+        "name": "recent",
+        "fields": [{ "name": "version", "order": "desc" }],
+        "description": ""
+      },
+      {
+        "name": "cheap",
+        "fields": [{ "name": "price", "order": "asc" }],
+        "description": ""
+      }
+    ]
+  },
+  "storage": "actionbase.data",
+  "mode": "sync",
+  "description": "",
+  "active": false,
+  "audit": {
+    "revision": 2,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/aliases/hearts
+
+200
+{
+  "database": "shop",
+  "alias": "hearts",
+  "collection": "likes",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
+}
+```
+
+</details>
+
+### An inactive alias closes only its own name
+
+<details>
+<summary><code>POST /collections/hearts/edges</code> → Expected 409 Conflict</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/likes/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 1, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+```
+
+```http wrap
+# given
+PUT /v4/databases/shop/aliases/hearts
+{ "active": false }
+```
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/hearts/edges
+{
+  "operations": [
+    {
+      "op": "delete",
+      "edge": { "version": 2, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+
+409
+{
+  "error": {
+    "code": "conflict",
+    "message": "'shop.hearts' is inactive"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes/edges/count?source=alice
+
+200
+{ "counts": [{ "node": "alice", "count": 1 }] }
+```
+
+</details>
+
+### An inactive collection refuses writes through its alias too
+
+<details>
+<summary><code>POST /collections/hearts/edges</code> → Expected 409 Conflict</summary>
+
+```http wrap
+# given
+PUT /v4/databases/shop/collections/likes
+{ "active": false }
+```
+
+```http wrap
+# when
+POST /v4/databases/shop/collections/hearts/edges
+{
+  "operations": [
+    {
+      "op": "insert",
+      "edge": { "version": 1, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+
+409
+{
+  "error": { "code": "conflict", "message": "'shop.likes' is inactive" }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/hearts/edges/count?source=alice
+
+409
+{
+  "error": { "code": "conflict", "message": "'shop.likes' is inactive" }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/aliases/hearts
+
+200
+{
+  "database": "shop",
+  "alias": "hearts",
+  "collection": "likes",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
+}
+```
+
+</details>
+
+### An inactive queue refuses to poll and commit
+
+<details>
+<summary><code>DELETE /queues/mails/partitions/0/messages</code> → Expected 409 Conflict</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/queues/mails/messages
+{ "messages": [{ "key": "alice", "seq": 1, "value": "a" }] }
+```
+
+```http wrap
+# given
+PUT /v4/databases/shop/queues/mails
+{ "active": false }
+```
+
+```http wrap
+# when
+DELETE /v4/databases/shop/queues/mails/partitions/0/messages?until=1
+
+409
+{
+  "error": { "code": "conflict", "message": "'shop.mails' is inactive" }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/queues/mails/partitions/0/messages
+
+409
+{
+  "error": { "code": "conflict", "message": "'shop.mails' is inactive" }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/queues/mails
+
+200
+{
+  "database": "shop",
+  "queue": "mails",
+  "partitions": 1,
+  "storage": "actionbase.data",
+  "description": "",
+  "active": false,
+  "audit": {
+    "revision": 2,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
+}
+```
+
+</details>
+
+### A property taken out of the schema is no longer shown or accepted
+
+<details>
+<summary><code>POST /collections/users/vertices</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# given
+POST /v4/databases/shop/collections/users/vertices
+{
+  "operations": [
+    {
+      "op": "insert",
+      "vertex": {
         "version": 1,
-        "source": "alice",
-        "target": "phone",
-        "properties": {
-          "detail": { "color": "red", "sizes": [1, 2.5], "box": null }
-        }
-      }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 1,
-        "source": "alice",
-        "target": "cup",
-        "properties": { "detail": ["plain", true] }
+        "id": "alice",
+        "properties": { "age": 30, "city": "seoul" }
       }
     }
   ]
 }
 ```
-
-```http wrap
-# when
-GET /v4/databases/shop/collections/notes/edges?source=alice&target=phone,cup
-
-200
-{
-  "edges": [
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "phone",
-      "properties": {
-        "detail": { "color": "red", "sizes": [1, 2.5], "box": null }
-      }
-    },
-    {
-      "version": 1,
-      "source": "alice",
-      "target": "cup",
-      "properties": { "detail": ["plain", true] }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-## The highest version wins
-
-### An unlike that arrives late is ignored
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
 
 ```http wrap
 # given
-POST /v4/databases/shop/collections/likes/edges
+PUT /v4/databases/shop/collections/users
 {
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 300, "source": "alice", "target": "phone" }
-    }
-  ]
+  "schema": {
+    "type": "vertex",
+    "id": { "type": "string" },
+    "properties": [{ "name": "age", "type": "long" }]
+  }
 }
 ```
 
 ```http wrap
 # when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "delete",
-      "edge": { "version": 200, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "idle", "source": "alice", "target": "phone" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
-
-200
-{
-  "edges": [
-    {
-      "version": 300,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 1 }] }
-```
-
-</details>
-
-### The same like sent twice counts once
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 100, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 100, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "idle", "source": "alice", "target": "phone" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?target=phone
-
-200
-{ "counts": [{ "node": "phone", "count": 1 }] }
-```
-
-</details>
-
-### An update changes only the properties it is given
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 100,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 10, "memo": "gift" }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
+POST /v4/databases/shop/collections/users/vertices
 {
   "operations": [
     {
       "op": "update",
-      "edge": {
-        "version": 200,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 12 }
+      "vertex": {
+        "version": 2,
+        "id": "alice",
+        "properties": { "city": "busan" }
       }
     }
   ]
 }
 
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "Unknown property 'city'"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/users/vertices?ids=alice
+
 200
 {
-  "results": [
-    { "status": "updated", "source": "alice", "target": "phone" }
+  "vertices": [
+    { "version": 1, "id": "alice", "properties": { "age": 30 } }
   ]
 }
 ```
 
 ```http wrap
 # then
-GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
+GET /v4/databases/shop/collections/users
 
 200
 {
-  "edges": [
-    {
-      "version": 200,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": 12, "memo": "gift" }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice
-
-200
-{
-  "edges": [
-    {
-      "version": 200,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": 12, "memo": "gift" }
-    }
-  ],
-  "nextCursor": null
+  "database": "shop",
+  "collection": "users",
+  "schema": {
+    "type": "vertex",
+    "id": { "type": "string", "description": "" },
+    "properties": [
+      {
+        "name": "age",
+        "type": "long",
+        "nullable": true,
+        "description": ""
+      }
+    ]
+  },
+  "storage": "actionbase.data",
+  "mode": "sync",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 2,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
 }
 ```
 
 </details>
 
-### An insert over an edge keeps the properties it is not given and clears a null
+### The direction of a collection cannot change
 
 <details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
+<summary><code>PUT /collections/follows</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+PUT /v4/databases/shop/collections/follows
+{
+  "schema": {
+    "type": "edge",
+    "direction": "both",
+    "source": { "type": "long" },
+    "target": { "type": "long" }
+  }
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "The type, direction, id, source and target of a collection cannot change"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/follows
+
+200
+{
+  "database": "shop",
+  "collection": "follows",
+  "schema": {
+    "type": "edge",
+    "source": { "type": "long", "description": "" },
+    "target": { "type": "long", "description": "" },
+    "properties": [
+      {
+        "name": "close",
+        "type": "boolean",
+        "nullable": true,
+        "description": ""
+      }
+    ],
+    "direction": "out",
+    "indexes": [
+      {
+        "name": "close",
+        "fields": [
+          { "name": "close", "order": "asc" },
+          { "name": "version", "order": "desc" }
+        ],
+        "description": ""
+      }
+    ]
+  },
+  "storage": "actionbase.data",
+  "mode": "sync",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
+}
+```
+
+</details>
+
+### The type of an id cannot change
+
+<details>
+<summary><code>PUT /collections/users</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+PUT /v4/databases/shop/collections/users
+{
+  "description": "People",
+  "schema": { "type": "vertex", "id": { "type": "long" } }
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "The type, direction, id, source and target of a collection cannot change"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/users
+
+200
+{
+  "database": "shop",
+  "collection": "users",
+  "schema": {
+    "type": "vertex",
+    "id": { "type": "string", "description": "" },
+    "properties": [
+      {
+        "name": "age",
+        "type": "long",
+        "nullable": true,
+        "description": ""
+      },
+      {
+        "name": "city",
+        "type": "string",
+        "nullable": true,
+        "description": ""
+      }
+    ]
+  },
+  "storage": "actionbase.data",
+  "mode": "sync",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
+}
+```
+
+</details>
+
+### The audit is written only by the server
+
+<details>
+<summary><code>PUT /collections/users</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+PUT /v4/databases/shop/collections/users
+{
+  "audit": {
+    "revision": 9,
+    "createdAt": 0,
+    "createdBy": "bob",
+    "updatedAt": 0,
+    "updatedBy": "bob"
+  }
+}
+
+400
+{
+  "error": { "code": "bad_request", "message": "[audit] cannot change" }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/users
+
+200
+{
+  "database": "shop",
+  "collection": "users",
+  "schema": {
+    "type": "vertex",
+    "id": { "type": "string", "description": "" },
+    "properties": [
+      {
+        "name": "age",
+        "type": "long",
+        "nullable": true,
+        "description": ""
+      },
+      {
+        "name": "city",
+        "type": "string",
+        "nullable": true,
+        "description": ""
+      }
+    ]
+  },
+  "storage": "actionbase.data",
+  "mode": "sync",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 1,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
+}
+```
+
+</details>
+
+### An index on an unknown property is refused
+
+<details>
+<summary><code>POST /collections</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/collections
+{
+  "collection": "wishes",
+  "schema": {
+    "type": "edge",
+    "source": { "type": "string" },
+    "target": { "type": "string" },
+    "indexes": [{ "name": "cheap", "fields": [{ "name": "price" }] }]
+  }
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "Index 'cheap' uses unknown property 'price'"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/wishes
+
+404
+{
+  "error": {
+    "code": "not_found",
+    "message": "Collection 'shop.wishes' does not exist"
+  }
+}
+```
+
+</details>
+
+### An immutable edge has one index and one direction
+
+<details>
+<summary><code>POST /collections</code> → Expected 400 Bad Request</summary>
+
+```http wrap
+# when
+POST /v4/databases/shop/collections
+{
+  "collection": "visits",
+  "schema": {
+    "type": "immutableEdge",
+    "direction": "both",
+    "source": { "type": "string" },
+    "target": { "type": "string" },
+    "indexes": [{ "name": "recent", "fields": [{ "name": "version" }] }]
+  }
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "An immutable edge has a single direction, out or in"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/visits
+
+404
+{
+  "error": {
+    "code": "not_found",
+    "message": "Collection 'shop.visits' does not exist"
+  }
+}
+```
+
+</details>
+
+### An async collection without a WAL refuses writes unless they ask for sync
+
+<details>
+<summary><code>POST /collections/likes/edges</code> → Expected 400 Bad Request</summary>
 
 ```http wrap
 # given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 100,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 10, "memo": "gift" }
-      }
-    }
-  ]
-}
+PUT /v4/databases/shop/collections/likes
+{ "mode": "async" }
 ```
 
 ```http wrap
@@ -9157,407 +11059,72 @@ POST /v4/databases/shop/collections/likes/edges
   "operations": [
     {
       "op": "insert",
-      "edge": {
-        "version": 200,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": null }
+      "edge": { "version": 1, "source": "alice", "target": "phone" }
+    }
+  ]
+}
+
+400
+{
+  "error": {
+    "code": "bad_request",
+    "message": "Async mode needs a WAL or an async queue, and this server has none"
+  }
+}
+```
+
+```http wrap
+# then
+GET /v4/databases/shop/collections/likes
+
+200
+{
+  "database": "shop",
+  "collection": "likes",
+  "schema": {
+    "type": "edge",
+    "source": { "type": "string", "description": "" },
+    "target": { "type": "string", "description": "" },
+    "properties": [
+      {
+        "name": "price",
+        "type": "long",
+        "nullable": true,
+        "description": ""
+      },
+      {
+        "name": "memo",
+        "type": "string",
+        "nullable": true,
+        "description": ""
       }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "updated", "source": "alice", "target": "phone" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
-
-200
-{
-  "edges": [
-    {
-      "version": 200,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": null, "memo": "gift" }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 1 }] }
-```
-
-</details>
-
-### An insert that arrives late fills only what no newer write has set
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 200,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 12 }
+    ],
+    "direction": "both",
+    "indexes": [
+      {
+        "name": "recent",
+        "fields": [{ "name": "version", "order": "desc" }],
+        "description": ""
+      },
+      {
+        "name": "cheap",
+        "fields": [{ "name": "price", "order": "asc" }],
+        "description": ""
       }
-    }
-  ]
+    ]
+  },
+  "storage": "actionbase.data",
+  "mode": "async",
+  "description": "",
+  "active": true,
+  "audit": {
+    "revision": 2,
+    "createdAt": 0,
+    "createdBy": "anonymous",
+    "updatedAt": 0,
+    "updatedBy": "anonymous"
+  }
 }
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 100,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 10, "memo": "gift" }
-      }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "updated", "source": "alice", "target": "phone" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
-
-200
-{
-  "edges": [
-    {
-      "version": 200,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": 12, "memo": "gift" }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-### An unlike removes the edge from gets, indexes and counts
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 100, "source": "alice", "target": "phone" }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": 100, "source": "alice", "target": "book" }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "delete",
-      "edge": { "version": 200, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "deleted", "source": "alice", "target": "phone" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
-
-200
-{ "edges": [], "nextCursor": null }
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice
-
-200
-{
-  "edges": [
-    {
-      "version": 100,
-      "source": "alice",
-      "target": "book",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 1 }] }
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?target=phone
-
-200
-{ "counts": [{ "node": "phone", "count": 0 }] }
-```
-
-</details>
-
-### A higher version can like again after an unlike
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 100,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "memo": "old" }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "delete",
-      "edge": { "version": 200, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 300, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "created", "source": "alice", "target": "phone" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
-
-200
-{
-  "edges": [
-    {
-      "version": 300,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 1 }] }
-```
-
-</details>
-
-### Operations on one edge in one request apply in order
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 100,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 10 }
-      }
-    },
-    {
-      "op": "update",
-      "edge": {
-        "version": 200,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 12 }
-      }
-    },
-    {
-      "op": "delete",
-      "edge": { "version": 300, "source": "alice", "target": "phone" }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": 100, "source": "bob", "target": "phone" }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "created", "source": "alice", "target": "phone" },
-    { "status": "updated", "source": "alice", "target": "phone" },
-    { "status": "deleted", "source": "alice", "target": "phone" },
-    { "status": "created", "source": "bob", "target": "phone" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?target=phone
-
-200
-{ "counts": [{ "node": "phone", "count": 1 }] }
-```
-
-</details>
-
-### An unlike that arrives before its like still removes it
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "delete",
-      "edge": { "version": 200, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 100,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 10 }
-      }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "idle", "source": "alice", "target": "phone" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
-
-200
-{ "edges": [], "nextCursor": null }
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice
-
-200
-{ "edges": [], "nextCursor": null }
 ```
 
 ```http wrap
@@ -9566,1573 +11133,6 @@ GET /v4/databases/shop/collections/likes/edges/count?source=alice
 
 200
 { "counts": [{ "node": "alice", "count": 0 }] }
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?target=phone
-
-200
-{ "counts": [{ "node": "phone", "count": 0 }] }
-```
-
-</details>
-
-### An unlike that arrives after a newer like clears only the older properties
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 100,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 10, "memo": "old" }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 300,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 12 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "delete",
-      "edge": { "version": 200, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "updated", "source": "alice", "target": "phone" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
-
-200
-{
-  "edges": [
-    {
-      "version": 300,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": 12, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/cheap/edges?target=phone
-
-200
-{
-  "edges": [
-    {
-      "version": 300,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": 12, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 1 }] }
-```
-
-</details>
-
-### An update that arrives before its insert is kept
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "update",
-      "edge": {
-        "version": 200,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 12 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 100,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 10, "memo": "gift" }
-      }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "created", "source": "alice", "target": "phone" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice
-
-200
-{
-  "edges": [
-    {
-      "version": 200,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": 12, "memo": "gift" }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?target=phone
-
-200
-{ "counts": [{ "node": "phone", "count": 1 }] }
-```
-
-</details>
-
-### A changed index value leaves no old row in either direction, even when it is sent again
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 100,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 10 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "update",
-      "edge": {
-        "version": 300,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 30 }
-      }
-    },
-    {
-      "op": "update",
-      "edge": {
-        "version": 300,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 30 }
-      }
-    },
-    {
-      "op": "update",
-      "edge": {
-        "version": 200,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 20 }
-      }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "updated", "source": "alice", "target": "phone" },
-    { "status": "idle", "source": "alice", "target": "phone" },
-    { "status": "idle", "source": "alice", "target": "phone" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice
-
-200
-{
-  "edges": [
-    {
-      "version": 300,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": 30, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/cheap/edges?target=phone
-
-200
-{
-  "edges": [
-    {
-      "version": 300,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": 30, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice
-
-200
-{
-  "edges": [
-    {
-      "version": 300,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": 30, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 1 }] }
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?target=phone
-
-200
-{ "counts": [{ "node": "phone", "count": 1 }] }
-```
-
-</details>
-
-### Ids with colons stay separate edges in one request
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 100, "source": "a:b", "target": "c" }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": 200, "source": "a", "target": "b:c" }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "created", "source": "a:b", "target": "c" },
-    { "status": "created", "source": "a", "target": "b:c" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges?source=a:b&target=c
-
-200
-{
-  "edges": [
-    {
-      "version": 100,
-      "source": "a:b",
-      "target": "c",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges?source=a&target=b:c
-
-200
-{
-  "edges": [
-    {
-      "version": 200,
-      "source": "a",
-      "target": "b:c",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=a:b
-
-200
-{ "counts": [{ "node": "a:b", "count": 1 }] }
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=a
-
-200
-{ "counts": [{ "node": "a", "count": 1 }] }
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?target=c
-
-200
-{ "counts": [{ "node": "c", "count": 1 }] }
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?target=b:c
-
-200
-{ "counts": [{ "node": "b:c", "count": 1 }] }
-```
-
-</details>
-
-### An old like sent again does not undo an unlike
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 100, "source": "alice", "target": "phone" }
-    },
-    {
-      "op": "delete",
-      "edge": { "version": 200, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 100, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "idle", "source": "alice", "target": "phone" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
-
-200
-{ "edges": [], "nextCursor": null }
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?target=phone
-
-200
-{ "edges": [], "nextCursor": null }
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 0 }] }
-```
-
-</details>
-
-### A second unlike is idle but still holds back older likes
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 100, "source": "alice", "target": "phone" }
-    },
-    {
-      "op": "delete",
-      "edge": { "version": 200, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "delete",
-      "edge": { "version": 400, "source": "alice", "target": "phone" }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": 300, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "idle", "source": "alice", "target": "phone" },
-    { "status": "idle", "source": "alice", "target": "phone" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
-
-200
-{ "edges": [], "nextCursor": null }
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?target=phone
-
-200
-{ "counts": [{ "node": "phone", "count": 0 }] }
-```
-
-</details>
-
-### Of a like and an unlike with the same version the last to arrive wins
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 100, "source": "alice", "target": "phone" }
-    },
-    {
-      "op": "delete",
-      "edge": { "version": 100, "source": "alice", "target": "phone" }
-    },
-    {
-      "op": "delete",
-      "edge": { "version": 100, "source": "alice", "target": "cup" }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": 100, "source": "alice", "target": "cup" }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "created", "source": "alice", "target": "phone" },
-    { "status": "deleted", "source": "alice", "target": "phone" },
-    { "status": "idle", "source": "alice", "target": "cup" },
-    { "status": "created", "source": "alice", "target": "cup" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice
-
-200
-{
-  "edges": [
-    {
-      "version": 100,
-      "source": "alice",
-      "target": "cup",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 1 }] }
-```
-
-</details>
-
-### An update alone does not create an edge
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "update",
-      "edge": {
-        "version": 100,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 10 }
-      }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "idle", "source": "alice", "target": "phone" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
-
-200
-{ "edges": [], "nextCursor": null }
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice
-
-200
-{ "edges": [], "nextCursor": null }
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?target=phone
-
-200
-{ "counts": [{ "node": "phone", "count": 0 }] }
-```
-
-</details>
-
-### An update after an unlike does not bring the edge back
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 100, "source": "alice", "target": "phone" }
-    },
-    {
-      "op": "delete",
-      "edge": { "version": 200, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "update",
-      "edge": {
-        "version": 300,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 12 }
-      }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "idle", "source": "alice", "target": "phone" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
-
-200
-{ "edges": [], "nextCursor": null }
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/cheap/edges?target=phone
-
-200
-{ "edges": [], "nextCursor": null }
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 0 }] }
-```
-
-</details>
-
-### A like between an unlike and a later update shows the update
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 100,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "memo": "old" }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "delete",
-      "edge": { "version": 200, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-```
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "update",
-      "edge": {
-        "version": 400,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 12 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 300,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 10 }
-      }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "created", "source": "alice", "target": "phone" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
-
-200
-{
-  "edges": [
-    {
-      "version": 400,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": 12, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice
-
-200
-{
-  "edges": [
-    {
-      "version": 400,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": 12, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?target=phone
-
-200
-{ "counts": [{ "node": "phone", "count": 1 }] }
-```
-
-</details>
-
-### A late unlike removes an edge that was only updated since
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 100, "source": "alice", "target": "phone" }
-    },
-    {
-      "op": "update",
-      "edge": {
-        "version": 300,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 12 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "delete",
-      "edge": { "version": 200, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "deleted", "source": "alice", "target": "phone" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
-
-200
-{ "edges": [], "nextCursor": null }
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice
-
-200
-{ "edges": [], "nextCursor": null }
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 0 }] }
-```
-
-</details>
-
-### Writes that arrive newest first end in the same state
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 300,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "memo": "new" }
-      }
-    },
-    {
-      "op": "delete",
-      "edge": { "version": 200, "source": "alice", "target": "phone" }
-    },
-    {
-      "op": "insert",
-      "edge": {
-        "version": 100,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 10, "memo": "old" }
-      }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "created", "source": "alice", "target": "phone" },
-    { "status": "idle", "source": "alice", "target": "phone" },
-    { "status": "idle", "source": "alice", "target": "phone" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
-
-200
-{
-  "edges": [
-    {
-      "version": 300,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": null, "memo": "new" }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?target=phone
-
-200
-{
-  "edges": [
-    {
-      "version": 300,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": null, "memo": "new" }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 1 }] }
-```
-
-</details>
-
-### Updates to different properties both count in any order
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 100,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 10, "memo": "old" }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "update",
-      "edge": {
-        "version": 300,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "memo": "new" }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "update",
-      "edge": {
-        "version": 200,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 20, "memo": "late" }
-      }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "updated", "source": "alice", "target": "phone" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
-
-200
-{
-  "edges": [
-    {
-      "version": 300,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": 20, "memo": "new" }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice
-
-200
-{
-  "edges": [
-    {
-      "version": 300,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": 20, "memo": "new" }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-</details>
-
-### A cleared property is not filled again by an older write
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 100,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 10 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "update",
-      "edge": {
-        "version": 300,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": null }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "update",
-      "edge": {
-        "version": 200,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 20 }
-      }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "idle", "source": "alice", "target": "phone" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges?source=alice&target=phone
-
-200
-{
-  "edges": [
-    {
-      "version": 300,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice&range=price:gte:0
-
-200
-{ "edges": [], "nextCursor": null }
-```
-
-</details>
-
-### An update without properties still raises the version
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 100,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 10 }
-      }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": 150, "source": "alice", "target": "cup" }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "update",
-      "edge": { "version": 200, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "updated", "source": "alice", "target": "phone" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice
-
-200
-{
-  "edges": [
-    {
-      "version": 200,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": 10, "memo": null }
-    },
-    {
-      "version": 150,
-      "source": "alice",
-      "target": "cup",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 2 }] }
-```
-
-</details>
-
-### Results keep the order of the request when edges are mixed
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": { "version": 100, "source": "alice", "target": "phone" }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": 100, "source": "bob", "target": "cup" }
-    },
-    {
-      "op": "delete",
-      "edge": { "version": 200, "source": "alice", "target": "phone" }
-    },
-    {
-      "op": "update",
-      "edge": {
-        "version": 200,
-        "source": "bob",
-        "target": "cup",
-        "properties": { "price": 5 }
-      }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": 300, "source": "alice", "target": "phone" }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "created", "source": "alice", "target": "phone" },
-    { "status": "created", "source": "bob", "target": "cup" },
-    { "status": "deleted", "source": "alice", "target": "phone" },
-    { "status": "updated", "source": "bob", "target": "cup" },
-    { "status": "created", "source": "alice", "target": "phone" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=alice,bob
-
-200
-{
-  "counts": [
-    { "node": "alice", "count": 1 },
-    { "node": "bob", "count": 1 }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?target=phone,cup
-
-200
-{
-  "counts": [
-    { "node": "phone", "count": 1 },
-    { "node": "cup", "count": 1 }
-  ]
-}
-```
-
-</details>
-
-### A write without a lock gives the same result
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges?lock=false
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": 200,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 10 }
-      }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges?lock=false
-{
-  "operations": [
-    {
-      "op": "delete",
-      "edge": { "version": 100, "source": "alice", "target": "phone" }
-    },
-    {
-      "op": "update",
-      "edge": {
-        "version": 300,
-        "source": "alice",
-        "target": "phone",
-        "properties": { "price": 12 }
-      }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "idle", "source": "alice", "target": "phone" },
-    { "status": "updated", "source": "alice", "target": "phone" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/cheap/edges?source=alice
-
-200
-{
-  "edges": [
-    {
-      "version": 300,
-      "source": "alice",
-      "target": "phone",
-      "properties": { "price": 12, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 1 }] }
-```
-
-</details>
-
-### Versions below zero are ordered like any other
-
-<details>
-<summary><code>POST /collections/likes/edges</code> → 200 OK</summary>
-
-```http wrap
-# given
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "insert",
-      "edge": {
-        "version": -9223372036854775808,
-        "source": "alice",
-        "target": "phone"
-      }
-    },
-    {
-      "op": "insert",
-      "edge": { "version": -5, "source": "alice", "target": "cup" }
-    }
-  ]
-}
-```
-
-```http wrap
-# when
-POST /v4/databases/shop/collections/likes/edges
-{
-  "operations": [
-    {
-      "op": "delete",
-      "edge": { "version": -10, "source": "alice", "target": "phone" }
-    },
-    {
-      "op": "delete",
-      "edge": { "version": -10, "source": "alice", "target": "cup" }
-    }
-  ]
-}
-
-200
-{
-  "results": [
-    { "status": "deleted", "source": "alice", "target": "phone" },
-    { "status": "idle", "source": "alice", "target": "cup" }
-  ]
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/indexes/recent/edges?source=alice
-
-200
-{
-  "edges": [
-    {
-      "version": -5,
-      "source": "alice",
-      "target": "cup",
-      "properties": { "price": null, "memo": null }
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-```http wrap
-# then
-GET /v4/databases/shop/collections/likes/edges/count?source=alice
-
-200
-{ "counts": [{ "node": "alice", "count": 1 }] }
 ```
 
 </details>
