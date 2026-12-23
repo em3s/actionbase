@@ -23,7 +23,7 @@ data class State(
             createdAt = createdAt.after(event, Op.INSERT, Op.DELETE),
             deletedAt = deletedAt.after(event, Op.DELETE, Op.INSERT),
             properties = names.mapNotNull { name -> properties[name].next(event, name)?.let { name to it } }.toMap(),
-        ).run { copy(active = createdAt != null && createdAt > (deletedAt ?: Long.MIN_VALUE)) }
+        ).run { copy(active = createdAt != null && (deletedAt == null || createdAt > deletedAt)) }
 }
 
 private fun Long?.after(

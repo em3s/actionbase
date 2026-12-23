@@ -64,3 +64,10 @@
   then:
     reply: {deleted: 2}
     queues/mails/partitions/0/messages: {messages: [{seq: 3}]}
+
+- name: a queue keeps a message with the smallest seq
+  given:
+    - {post: queues/mails/messages, body: {messages: [{key: alice, seq: 0, value: second}, {key: alice, seq: -9223372036854775808, value: first}]}}
+  when: {get: "queues/mails/partitions/0/messages"}
+  then:
+    reply: {messages: [{seq: -9223372036854775808, value: first}, {seq: 0, value: second}], next: 0}
