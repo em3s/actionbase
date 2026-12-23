@@ -907,8 +907,6 @@ a:hover {
   background: var(--term-bg);
 }
 .code {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
   margin: 0;
   flex: 1;
   min-width: 0;
@@ -918,8 +916,8 @@ a:hover {
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.6;
-  white-space: pre;
-  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .copy-code {
   margin-left: auto;
