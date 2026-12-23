@@ -7,6 +7,8 @@ sidebar:
 
 Each case below states one rule of the v4 API and shows it with real requests and replies. The end-to-end tests write these cases from a running server when they all pass.
 
+These examples are the latest test snapshot from a v4 development build. It includes a fix for queue messages with the minimum sequence number (`Long.MIN_VALUE`) that is still pending on the public v4 branch.
+
 | Group                                                                       | Look here for                                         |
 | --------------------------------------------------------------------------- | ----------------------------------------------------- |
 | [Bad requests](#a-bad-request-is-refused-with-a-reason-and-changes-nothing) | Error codes and messages                              |
