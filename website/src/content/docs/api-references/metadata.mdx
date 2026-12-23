@@ -399,7 +399,7 @@ Some things are fixed, because stored rows depend on them:
 - the type of a property
 - the `partitions` of a queue
 
-A new index covers only what is written after it is added. Do not reuse the name of an old index for other fields: its old rows are still there and would mix with the new ones.
+A new index covers only what is written after it is added. Never reuse a dropped index name, even for the same fields. Dropping an index leaves its rows in storage. If you reuse the name, queries can return edges deleted while the index was absent.
 
 ## Delete
 
