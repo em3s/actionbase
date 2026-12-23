@@ -4,8 +4,11 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.kakao.actionbase.test.ObjectSource
 import com.kakao.actionbase.test.ObjectSourceParameterizedTest
 import com.kakao.actionbase.test.yaml
+import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.TestInfo
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT
@@ -13,6 +16,7 @@ import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTest
 import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType.APPLICATION_JSON
 import org.springframework.test.web.reactive.server.WebTestClient
+import java.io.File
 
 @SpringBootTest(webEnvironment = RANDOM_PORT)
 @AutoConfigureWebTestClient(timeout = "30s")
@@ -20,6 +24,12 @@ class ScenarioTest(
     @Autowired private val client: WebTestClient,
 ) {
     private val database = "shop_${System.nanoTime()}"
+    private lateinit var test: TestInfo
+
+    @BeforeEach
+    fun remember(info: TestInfo) {
+        test = info
+    }
 
     @ObjectSourceParameterizedTest
     @ObjectSource(file = "scenarios/state.yaml")
@@ -73,6 +83,7 @@ class ScenarioTest(
                 it.second !=
                     null
             }
+        val request get() = listOfNotNull("${method.first} /v4/databases/shop/${method.second}", body).joinToString(" ")
     }
 
     private fun verify(
@@ -83,8 +94,20 @@ class ScenarioTest(
         send(Call(post = "", body = yaml.readTree("{database: $database}")))
         definitions.values.forEach { send(it).shouldSucceed() }
         given.forEach { send(it).shouldSucceed() }
-        send(action).shouldContain(then.getValue("reply"))
-        (then - "reply").forEach { (path, expected) -> send(Call(get = path)).shouldContain(expected) }
+        val reply = "# when\n${check(action, then.getValue("reply"))}"
+        val state = (then - "reply").map { (path, expected) -> "# then\n${check(Call(get = path), expected)}" }
+        val steps = (given.map { "# given\n${it.request}" } + reply + state).joinToString("\n")
+        val example = steps.replace(database, "shop").replace(TIME_OR_ULID, "0")
+        examples.getOrPut(test.testMethod.get().name) { mutableListOf() } += "### ${test.displayName}\n\n```http\n$example\n```\n"
+    }
+
+    private fun check(
+        call: Call,
+        expected: JsonNode,
+    ): String {
+        val reply = send(call)
+        reply.shouldContain(expected)
+        return "${call.request}\n${reply.joinToString(" ")}"
     }
 
     private fun send(call: Call): JsonNode =
@@ -126,8 +149,24 @@ class ScenarioTest(
             }
         }
 
-    private companion object {
-        val definitions: Map<String, Call> =
+    companion object {
+        private val examples = sortedMapOf<String, MutableList<String>>()
+
+        @AfterAll
+        @JvmStatic
+        fun document() {
+            val total =
+                ScenarioTest::class.java.methods
+                    .mapNotNull { it.getAnnotation(ObjectSource::class.java) }
+                    .sumOf { yaml.readTree(ScenarioTest::class.java.getResourceAsStream("/${it.file}")).size() }
+            if (examples.values.sumOf { it.size } < total) return
+            val intro = "Every case starts with an empty database `shop` and these definitions. Times and ULIDs are shown as 0."
+            val setup = definitions.values.joinToString("\n", "```http\n", "\n```\n") { it.request }
+            val rules = examples.map { (rule, cases) -> "## $rule\n\n${cases.joinToString("\n")}" }
+            File("build/scenarios.md").writeText((listOf("# Scenarios\n", "$intro\n", setup) + rules).joinToString("\n"))
+        }
+
+        private val definitions: Map<String, Call> =
             yaml.readValue(
                 ScenarioTest::class.java.getResourceAsStream("/scenarios/definitions.yaml"),
                 yaml.typeFactory.constructMapType(Map::class.java, String::class.java, Call::class.java),

@@ -22,6 +22,9 @@ dependencies {
 }
 
 tasks.test {
+    val scenarios = layout.buildDirectory.file("scenarios.md")
+    outputs.file(scenarios)
+    doFirst { scenarios.get().asFile.delete() }
     inputs.dir("$rootDir/website/src/content/docs")
     systemProperty("storage", providers.gradleProperty("storage").getOrElse("memory"))
     inputs.file("$rootDir/website/public/AGENTS.md")

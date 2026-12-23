@@ -14,6 +14,8 @@ import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.web.reactive.result.method.annotation.RequestMappingHandlerMapping
 import java.io.File
 
+internal val TIME_OR_ULID = Regex("(?<=(created|updated)At\": ?)\\d+|\\b01[0-9A-Z]{24}\\b")
+
 @SpringBootTest(webEnvironment = RANDOM_PORT)
 class DocumentTest(
     @LocalServerPort private val port: Int,
@@ -65,7 +67,6 @@ class DocumentTest(
         val ENDPOINT = Regex("^\\| `([A-Z]+ /v4\\S*)`", RegexOption.MULTILINE)
         val KINDS = Regex("\\{\\w+:(.*?)}")
         val VARIABLE = Regex("\\{\\w+}")
-        val TIME_OR_ULID = Regex("(?<=(created|updated)At\": ?)\\d+|\\b01[0-9A-Z]{24}\\b")
 
         val pages =
             listOf(

@@ -50,6 +50,15 @@ A new storage extends `StorageContract` and runs it against the real thing.
 
 It also compares the endpoints of the server with the tables in the documentation. So a new endpoint needs a row in a table.
 
+## Tests write documentation
+
+When every case of `ScenarioTest` passes, `./gradlew :server:test` writes them to `server/build/scenarios.md` with the real requests and replies. If a case fails or is left out, there is no file. Look up how the API behaves by its rule or its path:
+
+```bash
+grep -n '^##' server/build/scenarios.md
+grep -A 14 '^### an unlike that arrives late' server/build/scenarios.md
+```
+
 ## Running
 
 ```bash
