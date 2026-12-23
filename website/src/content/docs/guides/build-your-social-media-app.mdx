@@ -6,6 +6,7 @@ sidebar:
 ---
 
 import { Aside } from '@astrojs/starlight/components';
+import FeedComparison from '../../../components/FeedComparison.astro';
 
 You will run a small social app and see the API call behind every click. It has three features:
 
@@ -13,7 +14,7 @@ You will run a small social app and see the API call behind every click. It has 
 - **Likes**: like a post and see who else did
 - **Feed**: read posts from the people you follow
 
-You need Docker, a web browser and a checkout of the v4 source.
+[Compare feed strategies](#7-compare-feed-strategies) right here in your browser. To run the full app, you need Docker and a checkout of the v4 source.
 
 ## 1. Start the app
 
@@ -208,6 +209,24 @@ The feed takes three steps.
 The app merges the posts and sorts them. Step 2 makes one call per person, which is fine for a small app. If people follow thousands of others, store a ready-made feed for each reader instead.
 
 Post text and images are not in Actionbase. The app keeps them itself, as you would in your own database.
+
+## 7. Compare feed strategies
+
+Alice follows Bob, Carol and Dave. Each publishes one post. Bob has three followers, while Carol and Dave each have one. Which strategy makes fewer API calls if Alice refreshes her feed once? What if she refreshes ten times?
+
+Choose a strategy to see where its requests go. This simulation counts one write per post and one per inbox copy. Setup and likes are excluded. Batching would change the numbers.
+
+<FeedComparison />
+
+Fan-in makes the fewest calls at one refresh. At five, fan-out wins. Hybrid avoids copying Bob’s posts to all his followers, but never has the lowest total in this example.
+
+For real requests, open **Compare feeds** in the app and click **Run all**. The app uses a separate `feed_lab` collection, so changing who you follow in **People** does not affect this comparison. Check **API calls** to see each request.
+
+### Where the writer runs
+
+The demo calls a fan-out writer directly after saving a post. With fan-out it copies the post ID to each follower’s inbox. With hybrid it skips Bob, the author with the most followers, and merges his posts at read time.
+
+In production, a worker can consume [CDC records](/operations/wal-cdc/) for posts and update inboxes in the background. Use the `after` state and make retries safe. Readers may briefly see an older feed. The WAL records requested writes for replay and recovery. Both logs are optional, and the application supplies the worker.
 
 ## Try more
 

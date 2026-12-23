@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { FeedComparison } from './FeedComparison';
 import { collection, type Edge, insert, remove } from './shared/api';
 import { mountGuide } from './shared/Guide';
 import { me, others } from './shared/people';
@@ -169,7 +170,7 @@ function Profile({ person, ...view }: View & { person: string }) {
 }
 
 function Social(view: View) {
-  const [tab, setTab] = useState<'Feed' | 'People' | 'Profile'>('Feed');
+  const [tab, setTab] = useState<'Feed' | 'People' | 'Profile' | 'Compare feeds'>('Feed');
   const [person, setPerson] = useState(me);
   const open = (next: typeof tab, whose = me) => {
     setTab(next);
@@ -177,10 +178,13 @@ function Social(view: View) {
   };
   return (
     <>
-      <Tabs names={['Feed', 'People', 'Profile']} selected={tab} onSelect={open} />
+      <Tabs names={['Feed', 'People', 'Profile', 'Compare feeds']} selected={tab} onSelect={open} />
       {tab === 'Feed' && <Posts {...view} read={readFeed} empty="Your feed is empty. Follow someone in People." />}
       {tab === 'People' && <People {...view} onOpen={(it) => open('Profile', it)} />}
       {tab === 'Profile' && <Profile key={person} {...view} person={person} />}
+      <div hidden={tab !== 'Compare feeds'}>
+        <FeedComparison schema={schema} contents={contents} />
+      </div>
     </>
   );
 }
