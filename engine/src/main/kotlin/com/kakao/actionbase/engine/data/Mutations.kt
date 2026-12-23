@@ -71,7 +71,7 @@ class Mutations(
                 val log = if (ctx.mode == Mode.ASYNC) async else wal
                 log
                     .append(changes.map { it.record })
-                    .thenMany(Flux.fromIterable(changes.groupBy { it.record.key }.values))
+                    .thenMany(Flux.fromIterable(changes.groupBy { ctx.groupKey(it.event.key) }.values))
                     .flatMap { group ->
                         when {
                             ctx.mode == Mode.ASYNC -> Mono.just(group.map { Outcome(it, Status.QUEUED) })
@@ -175,6 +175,8 @@ private class Context(
 ) {
     val schema = collection.schema
     val layout = collection.layout
+
+    fun groupKey(key: Key): Any = if (schema is Schema.ImmutableEdge) key.source else key
 
     fun toChange(request: Operation): Change {
         val operation = request.withJson(schema)

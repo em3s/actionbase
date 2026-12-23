@@ -64,3 +64,238 @@
   then:
     reply: {deleted: 2}
     queues/mails/partitions/0/messages: {messages: [{seq: 3}]}
+
+- name: a queue keeps a message with the smallest seq
+  given:
+    - {post: queues/mails/messages, body: {messages: [{key: alice, seq: 0, value: second}, {key: alice, seq: -9223372036854775808, value: first}]}}
+  when: {get: "queues/mails/partitions/0/messages"}
+  then:
+    reply: {messages: [{seq: -9223372036854775808, value: first}, {seq: 0, value: second}], next: 0}
+
+- name: a move that arrives late changes only the end that no newer write has set
+  given:
+    - {post: collections/orders/edges, body: {operations: [{op: insert, edge: {version: 1, id: 1, source: alice, target: phone}}]}}
+    - {post: collections/orders/edges, body: {operations: [{op: update, edge: {version: 3, id: 1, source: bob}}]}}
+  when: {post: collections/orders/edges, body: {operations: [{op: update, edge: {version: 2, id: 1, source: carol, target: cup}}]}}
+  then:
+    reply: {results: [{status: updated, id: 1}]}
+    collections/orders/edges?ids=1: {edges: [{version: 3, id: 1, source: bob, target: cup}]}
+    collections/orders/indexes/recent/edges?source=bob: {edges: [{id: 1, target: cup}]}
+    collections/orders/indexes/recent/edges?target=phone: {edges: []}
+    collections/orders/edges/count?source=alice,bob,carol: {counts: [{count: 0}, {count: 1}, {count: 0}]}
+    collections/orders/edges/count?target=phone,cup: {counts: [{count: 0}, {count: 1}]}
+
+- name: a multi edge is deleted by its id alone and leaves the others
+  given:
+    - {post: collections/orders/edges, body: {operations: [{op: insert, edge: {version: 1, id: 1, source: alice, target: phone}}, {op: insert, edge: {version: 1, id: 2, source: alice, target: phone}}]}}
+  when: {post: collections/orders/edges, body: {operations: [{op: delete, edge: {version: 2, id: 1}}, {op: delete, edge: {version: 2, id: 1}}]}}
+  then:
+    reply: {results: [{status: deleted, id: 1}, {status: idle, id: 1}]}
+    collections/orders/edges?ids=1,2: {edges: [{id: 2, source: alice, target: phone}]}
+    collections/orders/indexes/recent/edges?source=alice: {edges: [{id: 2}]}
+    collections/orders/indexes/recent/edges?target=phone: {edges: [{id: 2}]}
+    collections/orders/edges/count?source=alice: {counts: [{count: 1}]}
+    collections/orders/edges/count?target=phone: {counts: [{count: 1}]}
+
+- name: commit removes every message with the given seq and none after it
+  given:
+    - {post: queues/mails/messages, body: {messages: [{key: alice, seq: 1, value: a}, {key: alice, seq: 2, value: b}, {key: bob, seq: 2, value: b}, {key: alice, seq: 3, value: c}]}}
+  when: {delete: "queues/mails/partitions/0/messages?until=2"}
+  then:
+    reply: {deleted: 3}
+    queues/mails/partitions/0/messages: {messages: [{seq: 3, value: c}], next: 3}
+
+- name: a poll that has caught up with until is empty and stays where it was
+  given:
+    - {post: queues/mails/messages, body: {messages: [{key: alice, seq: 1, value: a}, {key: alice, seq: 2, value: b}, {key: alice, seq: 3, value: c}]}}
+  when: {get: "queues/mails/partitions/0/messages?after=2&until=2"}
+  then:
+    reply: {messages: [], next: 2}
+    queues/mails/partitions/0/messages?after=1&until=2: {messages: [{seq: 2, value: b}], next: 2}
+
+- name: a deleted multi edge can come back between other ends
+  given:
+    - {post: collections/orders/edges, body: {operations: [{op: insert, edge: {version: 1, id: 1, source: alice, target: phone, properties: {price: 10}}}, {op: delete, edge: {version: 2, id: 1}}]}}
+  when: {post: collections/orders/edges, body: {operations: [{op: insert, edge: {version: 3, id: 1, source: bob, target: cup}}]}}
+  then:
+    reply: {results: [{status: created, id: 1}]}
+    collections/orders/edges?ids=1: {edges: [{version: 3, id: 1, source: bob, target: cup, properties: {price: null}}]}
+    collections/orders/edges/count?source=alice,bob: {counts: [{node: alice, count: 0}, {node: bob, count: 1}]}
+    collections/orders/indexes/recent/edges?target=phone: {edges: []}
+
+- name: a move that arrives before its multi edge is kept
+  given:
+    - {post: collections/orders/edges, body: {operations: [{op: update, edge: {version: 2, id: 1, source: bob}}]}}
+  when: {post: collections/orders/edges, body: {operations: [{op: insert, edge: {version: 1, id: 1, source: alice, target: phone}}]}}
+  then:
+    reply: {results: [{status: created, id: 1}]}
+    collections/orders/edges?ids=1: {edges: [{version: 2, id: 1, source: bob, target: phone}]}
+    collections/orders/edges/count?source=alice,bob: {counts: [{count: 0}, {count: 1}]}
+    collections/orders/indexes/recent/edges?source=alice: {edges: []}
+
+- name: a multi edge from a node to itself counts once on each side
+  given:
+    - {post: collections/orders/edges, body: {operations: [{op: insert, edge: {version: 1, id: 1, source: alice, target: alice}}]}}
+  when: {post: collections/orders/edges, body: {operations: [{op: update, edge: {version: 2, id: 1, target: bob}}]}}
+  then:
+    reply: {results: [{status: updated, id: 1}]}
+    collections/orders/edges/count?source=alice: {counts: [{count: 1}]}
+    collections/orders/edges/count?target=alice,bob: {counts: [{node: alice, count: 0}, {node: bob, count: 1}]}
+
+- name: many multi edges are found by ids in a body
+  given:
+    - post: collections/orders/edges
+      body:
+        operations:
+          - {op: insert, edge: {version: 1, id: 1, source: alice, target: phone, properties: {price: 10}}}
+          - {op: insert, edge: {version: 2, id: 2, source: alice, target: cup, properties: {price: 20}}}
+          - {op: insert, edge: {version: 3, id: 3, source: bob, target: cup, properties: {price: 30}}}
+  when: {post: collections/orders/edges/find, body: {ids: [3, 2, 9, 1, 2], filter: "source:eq:alice"}}
+  then:
+    reply: {edges: [{id: 2, target: cup}, {id: 1, target: phone}], nextCursor: null}
+
+- name: an id with a comma is found through a body
+  given:
+    - {post: collections, body: {collection: gifts, schema: {type: multiEdge, id: {type: string}, source: {type: string}, target: {type: string}}}}
+    - {post: collections/gifts/edges, body: {operations: [{op: insert, edge: {version: 1, id: "a,b", source: alice, target: bob}}, {op: insert, edge: {version: 1, id: a, source: carol, target: bob}}]}}
+  when: {post: collections/gifts/edges/find, body: {ids: ["a,b"]}}
+  then:
+    reply: {edges: [{id: "a,b", source: alice}]}
+    collections/gifts/edges?ids=a,b: {edges: [{id: a, source: carol}]}
+
+- name: a multi edge index on target sorts by the edge id
+  given:
+    - {post: collections, body: {collection: gifts, schema: {type: multiEdge, id: {type: long}, source: {type: string}, target: {type: string}, indexes: [{name: by_target, fields: [{name: target}]}]}}}
+  when:
+    post: collections/gifts/edges
+    body:
+      operations:
+        - {op: insert, edge: {version: 3, id: 10, source: alice, target: bob}}
+        - {op: insert, edge: {version: 2, id: 9, source: alice, target: dave}}
+        - {op: insert, edge: {version: 1, id: -1, source: alice, target: carol}}
+  then:
+    reply: {results: [{status: created, id: 10}, {status: created, id: 9}, {status: created, id: -1}]}
+    collections/gifts/indexes/by_target/edges?source=alice: {edges: [{id: -1, target: carol}, {id: 9, target: dave}, {id: 10, target: bob}]}
+    collections/gifts/indexes/by_target/edges?source=alice&range=target:gte:9: {edges: [{id: 9, target: dave}, {id: 10, target: bob}]}
+
+- name: a deleted vertex is gone and an older insert does not bring it back
+  given:
+    - {post: collections/users/vertices, body: {operations: [{op: insert, vertex: {version: 1, id: alice, properties: {age: 30}}}, {op: insert, vertex: {version: 1, id: bob}}]}}
+  when: {post: collections/users/vertices, body: {operations: [{op: delete, vertex: {version: 3, id: alice}}, {op: insert, vertex: {version: 2, id: alice, properties: {age: 31}}}]}}
+  then:
+    reply: {results: [{status: deleted, id: alice}, {status: idle, id: alice}]}
+    collections/users/vertices?ids=alice,bob: {vertices: [{version: 1, id: bob, properties: {age: null, city: null}}]}
+
+- name: vertices are filtered and each is returned once
+  given:
+    - post: collections/users/vertices
+      body:
+        operations:
+          - {op: insert, vertex: {version: 1, id: alice, properties: {age: 30, city: seoul}}}
+          - {op: insert, vertex: {version: 1, id: bob, properties: {age: 40, city: seoul}}}
+          - {op: insert, vertex: {version: 1, id: carol, properties: {city: seoul}}}
+  when: {get: "collections/users/vertices?ids=bob,alice,bob,carol&filter=age:gte:30"}
+  then:
+    reply: {vertices: [{id: bob}, {id: alice}]}
+    collections/users/vertices?ids=alice,bob,carol&filter=city:eq:seoul;age:lt:40: {vertices: [{id: alice}]}
+
+- name: the same immutable edge sent twice is one row
+  given:
+    - {post: collections/views/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone, properties: {at: 10}}}]}}
+  when: {post: collections/views/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone, properties: {at: 10}}}]}}
+  then:
+    reply: {results: [{status: created}]}
+    collections/views/indexes/at/edges?source=alice: {edges: [{version: 1, target: phone, properties: {at: 10}}]}
+
+- name: deleting an immutable edge removes just the row with its index value
+  given:
+    - {post: collections/views/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone, properties: {at: 10}}}, {op: insert, edge: {version: 2, source: alice, target: phone, properties: {at: 20}}}]}}
+  when: {post: collections/views/edges, body: {operations: [{op: delete, edge: {version: 3, source: alice, target: phone, properties: {at: 10}}}, {op: delete, edge: {version: 3, source: alice, target: cup, properties: {at: 20}}}]}}
+  then:
+    reply: {results: [{status: deleted, target: phone}, {status: deleted, target: cup}]}
+    collections/views/indexes/at/edges?source=alice: {edges: [{target: phone, properties: {at: 20}}]}
+
+- name: a deleted immutable edge leaves no memory that stops an older one
+  given:
+    - {post: collections/views/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone, properties: {at: 10}}}]}}
+    - {post: collections/views/edges, body: {operations: [{op: delete, edge: {version: 5, source: alice, target: phone, properties: {at: 10}}}]}}
+  when: {post: collections/views/edges, body: {operations: [{op: insert, edge: {version: 2, source: alice, target: phone, properties: {at: 10}}}]}}
+  then:
+    reply: {results: [{status: created}]}
+    collections/views/indexes/at/edges?source=alice: {edges: [{version: 2, target: phone}]}
+
+- name: a range delete stops at its limit and starts from the lowest value
+  given:
+    - post: collections/views/edges
+      body:
+        operations:
+          - {op: insert, edge: {version: 1, source: alice, target: phone, properties: {at: 30}}}
+          - {op: insert, edge: {version: 2, source: alice, target: cup, properties: {at: 10}}}
+          - {op: insert, edge: {version: 3, source: alice, target: book, properties: {at: 20}}}
+          - {op: insert, edge: {version: 4, source: bob, target: cup, properties: {at: 10}}}
+  when: {delete: "collections/views/indexes/at/edges?source=alice&limit=2"}
+  then:
+    reply: {deleted: 2}
+    collections/views/indexes/at/edges?source=alice: {edges: [{target: phone, properties: {at: 30}}]}
+    collections/views/indexes/at/edges?source=bob: {edges: [{target: cup}]}
+
+- name: an immutable edge can be kept by its target
+  given:
+    - {post: collections, body: {collection: visits, schema: {type: immutableEdge, direction: in, source: {type: string}, target: {type: string}, indexes: [{name: recent, fields: [{name: version, order: desc}]}]}}}
+    - {post: collections/visits/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: shop}}, {op: insert, edge: {version: 2, source: bob, target: shop}}]}}
+  when: {delete: "collections/visits/indexes/recent/edges?target=shop&range=version:lt:2"}
+  then:
+    reply: {deleted: 1}
+    collections/visits/indexes/recent/edges?target=shop: {edges: [{version: 2, source: bob, target: shop}]}
+    collections/visits/indexes/recent/edges?source=bob: {error: {code: bad_request, message: "'visits' does not store the out direction"}}
+
+- name: a message sent twice is two messages
+  given:
+    - {post: queues/mails/messages, body: {messages: [{key: alice, seq: 1, value: hello}]}}
+  when: {post: queues/mails/messages, body: {messages: [{key: alice, seq: 1, value: hello}]}}
+  then:
+    reply: {results: [{status: created, partition: 0}]}
+    queues/mails/partitions/0/messages: {messages: [{seq: 1, value: hello}, {seq: 1, value: hello}], next: 1}
+
+- name: a message keeps any JSON value as it is
+  given:
+    - {post: queues/mails/messages, body: {messages: [{key: alice, seq: 1, value: null}, {key: alice, seq: 2, value: [1, two, {three: null}]}, {key: alice, seq: 3, value: false}, {key: alice, seq: 4, value: ""}, {key: alice, seq: 5, value: 0.5}]}}
+  when: {get: "queues/mails/partitions/0/messages"}
+  then:
+    reply: {messages: [{seq: 1, value: null}, {seq: 2, value: [1, two, {three: null}]}, {seq: 3, value: false}, {seq: 4, value: ""}, {seq: 5, value: 0.5}], next: 5}
+
+- name: messages with the same key share a partition and others stay empty
+  given:
+    - {post: queues, body: {queue: reminders, partitions: 2}}
+  when: {post: queues/reminders/messages, body: {messages: [{key: alice, seq: 2, value: b}, {key: alice, seq: 1, value: a}]}}
+  then:
+    reply: {results: [{status: created, partition: 1}, {status: created, partition: 1}]}
+    queues/reminders/partitions/1/messages: {messages: [{seq: 1, value: a}, {seq: 2, value: b}], next: 2}
+    queues/reminders/partitions/0/messages: {messages: [], next: null}
+
+- name: a commit leaves the other partitions alone
+  given:
+    - {post: queues, body: {queue: reminders, partitions: 2}}
+    - {post: queues/reminders/messages, body: {messages: [{key: alice, seq: 1, value: a}, {key: alice, seq: 2, value: b}]}}
+  when: {delete: "queues/reminders/partitions/0/messages?until=2"}
+  then:
+    reply: {deleted: 0}
+    queues/reminders/partitions/1/messages: {messages: [{seq: 1}, {seq: 2}], next: 2}
+
+- name: a message sent behind the last poll is still there from the start
+  given:
+    - {post: queues/mails/messages, body: {messages: [{key: alice, seq: 5, value: later}]}}
+    - {post: queues/mails/messages, body: {messages: [{key: alice, seq: 3, value: earlier}]}}
+  when: {get: "queues/mails/partitions/0/messages?after=5"}
+  then:
+    reply: {messages: [], next: 5}
+    queues/mails/partitions/0/messages: {messages: [{seq: 3, value: earlier}, {seq: 5, value: later}], next: 5}
+
+- name: a commit repeated deletes nothing more
+  given:
+    - {post: queues/mails/messages, body: {messages: [{key: alice, seq: -1, value: a}, {key: alice, seq: 0, value: b}, {key: alice, seq: 1, value: c}]}}
+    - {delete: "queues/mails/partitions/0/messages?until=0"}
+  when: {delete: "queues/mails/partitions/0/messages?until=0"}
+  then:
+    reply: {deleted: 0}
+    queues/mails/partitions/0/messages?after=-1: {messages: [{seq: 1, value: c}], next: 1}

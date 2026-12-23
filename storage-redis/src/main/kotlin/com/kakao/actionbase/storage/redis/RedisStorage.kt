@@ -1,12 +1,13 @@
 package com.kakao.actionbase.storage.redis
 
 import com.kakao.actionbase.codec.Row
-import com.kakao.actionbase.codec.Schema
 import com.kakao.actionbase.codec.Write
 import com.kakao.actionbase.engine.storage.Storage
 import com.kakao.actionbase.engine.storage.StorageProvider
 import com.kakao.actionbase.engine.storage.Table
 import com.kakao.actionbase.engine.storage.counter
+import io.lettuce.core.ClientOptions
+import io.lettuce.core.ClientOptions.DisconnectedBehavior.REJECT_COMMANDS
 import io.lettuce.core.RedisClient
 import io.lettuce.core.ScriptOutputType.INTEGER
 import io.lettuce.core.ScriptOutputType.MULTI
@@ -27,10 +28,11 @@ class RedisStorageProvider : StorageProvider {
 class RedisStorage(
     url: String,
 ) : Storage {
-    private val client = RedisClient.create(url)
+    private val client =
+        RedisClient.create(url).apply {
+            options = ClientOptions.builder().disconnectedBehavior(REJECT_COMMANDS).build()
+        }
     private val redis = client.connect(ByteArrayCodec.INSTANCE).commands(RedisReactiveCommands.factory())
-
-    override fun supports(schema: Schema): Boolean = schema is Schema.ImmutableEdge
 
     override fun table(name: String): Table = RedisTable(redis, "$name/".toByteArray())
 
@@ -101,6 +103,13 @@ return found
 """
 
 private const val WRITE = """
+local function add(a, b)
+  local high, low = struct.unpack('>I4I4', a)
+  local otherHigh, otherLow = struct.unpack('>I4I4', b)
+  low = low + otherLow
+  high = high + otherHigh + math.floor(low / 2^32)
+  return struct.pack('>I4I4', high % 2^32, low % 2^32)
+end
 for i, rows in ipairs(KEYS) do
   local type, key, value = ARGV[3 * i - 2], ARGV[3 * i - 1], ARGV[3 * i]
   if type == 'delete' then
@@ -109,7 +118,7 @@ for i, rows in ipairs(KEYS) do
   else
     if type == 'increment' then
       local old = redis.call('HGET', rows, key)
-      value = struct.pack('>l', struct.unpack('>l', value) + (old and struct.unpack('>l', old) or 0))
+      value = old and add(old, value) or value
     end
     redis.call('HSET', rows, key, value)
     redis.call('ZADD', rows .. '/keys', 0, key)

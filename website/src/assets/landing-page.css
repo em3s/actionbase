@@ -684,10 +684,15 @@ a:hover {
 }
 .band-statement {
   margin: 0;
-  font-weight: 500;
-  font-size: 20px;
-  line-height: 1.4;
+  font-weight: 600;
+  font-size: 26px;
+  line-height: 1.45;
   color: var(--ink);
+  text-wrap: balance;
+}
+.band-next {
+  display: block;
+  color: var(--accent-text);
 }
 .band-facts {
   display: flex;
@@ -784,6 +789,9 @@ a:hover {
   line-height: 1.5;
   color: var(--body);
   text-wrap: pretty;
+}
+.path {
+  padding-bottom: 0;
 }
 .arch {
   padding-top: 26px;
@@ -882,9 +890,19 @@ a:hover {
   font-size: 15px;
   color: var(--accent-text);
 }
+.steps-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
 .step-label {
+  margin: 0;
   font-size: 14px;
   font-weight: 700;
+}
+.step-desc {
+  margin: 0 0 14px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--body);
 }
 .code-wrap {
   display: flex;
@@ -949,11 +967,17 @@ a:hover {
 .copy-code.copied .check-icon {
   display: block;
 }
+.quickstart-intro,
 .quickstart-more {
   margin: 24px 0 0;
   font-size: 14px;
+  line-height: 1.5;
   color: var(--body);
 }
+.quickstart-intro {
+  margin: 0 0 24px;
+}
+.quickstart-intro a,
 .quickstart-more a {
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -1122,6 +1146,9 @@ a:hover {
   }
   .lede {
     font-size: 17px;
+  }
+  .band-statement {
+    font-size: 21px;
   }
   .demo {
     padding-top: 52px;

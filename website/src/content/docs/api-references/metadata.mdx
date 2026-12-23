@@ -337,7 +337,7 @@ HTTP/1.1 200 OK
 
 ## Aliases
 
-Use an alias in any data path where a collection name goes. Point it at another collection to switch readers and writers at once.
+Use an alias in any data path where a collection name goes. Point it at another collection to switch readers and writers. With [several servers](#several-servers), this takes up to a minute.
 
 ```bash
 curl -H 'X-Actor-ID: admin' --json '{"alias": "wishes", "collection": "likes"}' \
@@ -397,8 +397,9 @@ Some things are fixed, because stored rows depend on them:
 - `storage`
 - the schema's `type`, `id`, `source`, `target` and `direction`
 - the type of a property
+- the `partitions` of a queue
 
-A new index covers only what is written after it is added.
+A new index covers only what is written after it is added. Never reuse a dropped index name, even for the same fields. Dropping an index leaves its rows in storage. If you reuse the name, queries can return edges deleted while the index was absent.
 
 ## Delete
 

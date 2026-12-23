@@ -14,12 +14,12 @@ const description =
 const ogUrl = new URL('og.png?v=1', site).href;
 const ogImageAlt =
   'Actionbase, a database for user interactions';
-const repo = 'https://github.com/kakao/actionbase';
+const repo = 'https://github.com/em3s/actionbase/tree/v4';
 
 const primaryFeatures = [
   { title: 'Pre-computed Reads', desc: 'Writes keep counts and indexes ready. Reads look them up.' },
   { title: 'U2U · U2I · I2I', desc: 'One model for user to user, user to item and item to item.' },
-  { title: 'Battle-tested', desc: 'In production at Kakao for years, at over a million requests per minute.' },
+  { title: 'Proven at Kakao', desc: 'Versions before v4 have run in production for years. v4 keeps the same stored rows.' },
 ];
 
 const platformFeatures = [
@@ -29,8 +29,38 @@ const platformFeatures = [
 ];
 
 const collection = 'localhost:8080/v4/databases/demo/collections/likes';
+const path = [
+  {
+    n: '1',
+    label: 'Measure in PostgreSQL',
+    desc: 'Find the read that is slow under real load.',
+    code: `EXPLAIN (ANALYZE, BUFFERS)
+SELECT count(*) FROM likes
+WHERE product_id = 'phone';`,
+  },
+  {
+    n: '2',
+    label: 'Fix it there first',
+    desc: 'Try an index, a counter table, a replica or a cache.',
+    code: `CREATE INDEX CONCURRENTLY
+  likes_by_product
+  ON likes (product_id);`,
+  },
+  {
+    n: '3',
+    label: 'Evaluate that one read',
+    desc: 'Still the bottleneck? Copy only that relation, and compare.',
+    code: `curl '${collection}/edges/count?target=phone'`,
+  },
+];
+
 const steps = [
-  { n: '1', label: 'Run', code: 'docker run -p 8080:8080 \\\n  ghcr.io/kakao/actionbase:standalone' },
+  {
+    n: '1',
+    label: 'Run',
+    wide: true,
+    code: 'curl -fsSLO https://github.com/em3s/actionbase/releases/download/v4-preview.1/try-v4.sh && bash try-v4.sh',
+  },
   {
     n: '2',
     label: 'Create and write',
@@ -150,7 +180,8 @@ const highlight = (code: string) =>
       <section class="band">
         <div class="band-inner">
           <p class="band-statement">
-            Serving over <span class="accent">a million requests per minute</span>, in production at Kakao.
+            If one PostgreSQL instance is enough, use PostgreSQL.
+            <span class="band-next">Actionbase is built for what comes next.</span>
           </p>
           <div class="band-facts">
             <span class="fact">Apache-2.0</span>
@@ -158,6 +189,30 @@ const highlight = (code: string) =>
             <span class="fact">HBase, SlateDB or Redis</span>
           </div>
         </div>
+      </section>
+      <section class="section path">
+        <div class="section-head">
+          <h2>Keep PostgreSQL. Move one read at a time.</h2>
+        </div>
+        <div class="steps">
+          {
+            path.map((s) => (
+              <div class="step">
+                <div class="step-head">
+                  <span class="step-num">{s.n}</span>
+                  <h3 class="step-label">{s.label}</h3>
+                </div>
+                <p class="step-desc">{s.desc}</p>
+                <div class="code-wrap">
+                  <pre class="code">{highlight(s.code).map(({ text, token }) => (token ? <span class={token}>{text}</span> : text))}</pre>
+                </div>
+              </div>
+            ))
+          }
+        </div>
+        <p class="quickstart-more">
+          PostgreSQL stays the source of truth. See <a href={`${base}for-rdb-users/`}>how to decide</a>, with the trade-offs in consistency, failures and cost, and what changes if you must <a href={`${base}guides/decide-on-bulk-loads/`}>reload everything in a fixed time</a>.
+        </p>
       </section>
       <DemoSection />
       <section class="section feature-section">
@@ -207,10 +262,13 @@ const highlight = (code: string) =>
             <h2>Quick start</h2>
             <span class="kicker">Three steps</span>
           </div>
-          <div class="steps">
+          <p class="quickstart-intro">
+            You need <code>curl</code>, and Java 25 or Docker. Step 1 starts the v4 preview on your machine, with data in memory, and prints how to stop it.
+          </p>
+          <div class="steps steps-two">
             {
               steps.map((s) => (
-                <div class="step">
+                <div class="step" style={s.wide && 'grid-column: 1 / -1'}>
                   <div class="step-head">
                     <span class="step-num">{s.n}</span>
                     <span class="step-label">{s.label}</span>
@@ -233,7 +291,7 @@ const highlight = (code: string) =>
             }
           </div>
           <p class="quickstart-more">
-            See the <a href={`${base}quick-start/`}>Quick Start</a>, or <a href={`${base}guides/build-your-social-media-app/`}>build a small social app</a>.
+            See the <a href={`${base}quick-start/`}>Quick Start</a> for another port or a build from source. Next, <a href={`${base}guides/build-your-social-media-app/`}>build a small social app</a>.
           </p>
         </div>
       </section>
@@ -256,6 +314,7 @@ const highlight = (code: string) =>
           <div class="footer-links">
             <a href={`${base}introduction/`}>Docs</a>
             <a href={`${base}stories/`}>Stories</a>
+            <a href="https://github.com/kakao/actionbase">Original project</a>
             <a href={repo} aria-label="GitHub">
               <svg class="gh-icon" viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true">
                 <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z" />

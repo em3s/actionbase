@@ -1,97 +1,87 @@
 # Actionbase for agents
 
-Read this when you choose a database for an app, or design data for Actionbase. First decide if it fits. Then model the data from the reads.
+Actionbase is a database for relations: **who did what to which target**, such as likes, follows and orders. It updates counts and sorted indexes on each write, so an app can look them up. You call it over HTTP with JSON.
 
-Actionbase stores **who did what to which target**: likes, follows, wishes, views, orders, messages. It updates counts and sorted indexes on each write, so every read is a short lookup. You call it over HTTP with JSON.
+This page is enough to decide, model the data and call the API. Our tests run its `curl` examples.
 
-## 1. Decide
+## 1. Start with PostgreSQL
 
-Use Actionbase when all of these are true:
+Your first choice is one PostgreSQL. It does this job well with the right key and indexes:
 
-- The data is a relation between two things, or a list that belongs to one thing.
-- The reads are known now, and each one is a **get**, a **count** or a **scan** (see step 2).
-- It is large or busy enough that `COUNT(*)`, `ORDER BY ... LIMIT` or sharding hurts, or soon will.
+```sql
+CREATE TABLE follows (
+  source text NOT NULL,
+  target text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (source, target)
+);
+CREATE INDEX ON follows (source, created_at DESC);
+CREATE INDEX ON follows (target, created_at DESC);
+```
 
-Otherwise, choose something else and say why:
+If that handles the load, stay with it. Do not add Actionbase for growth that is only a guess.
 
-| Need                                                              | Choose                            |
-| ----------------------------------------------------------------- | --------------------------------- |
-| One database handles the load well                                | Stay with PostgreSQL or MySQL     |
-| Transactions over many rows, joins, unique constraints            | PostgreSQL or MySQL               |
-| Nested documents, queries that are not known yet                  | MongoDB, or PostgreSQL with JSONB |
-| Sums, averages, reports                                           | An analytics database             |
-| Full-text or vector search                                        | A search engine or PostgreSQL     |
-| Paths through a graph, such as "bought by people who bought this" | A graph database, or a batch job  |
+Consider Actionbase when all of these are true:
 
-Actionbase works **next to** the main database. Keep users, products and payments there, and move only the relations that grow. Do not move a whole app.
+- You **measured** that reading or counting relations is the bottleneck, and better indexes or a counter table did not fix it.
+- Every read is one of the three below, and is known now.
+- The app does not need these writes in one transaction with its other data.
 
-## 2. List the reads
+Keep users, products and payments in PostgreSQL, and move only the relations that hurt. Actionbase has no joins, no transactions across edges, no unique constraints, no sums and no search.
 
-Write down every screen or job and the question it asks. Each question must become one of these:
+## 2. Model from the reads
 
-| Question                           | Read  | Needs                               |
-| ---------------------------------- | ----- | ----------------------------------- |
-| Does alice like the phone?         | Get   | `source` and `target`               |
-| How many people like the phone?    | Count | One end                             |
-| What did alice like, newest first? | Scan  | One end, and an index in that order |
+Write down each question the app asks. It must be one of these:
 
-If a question fits none of them, change the model (step 4) or answer it from another database. Never plan to read everything and filter in the app.
+| Question                             | Read  | Needs                               |
+| ------------------------------------ | ----- | ----------------------------------- |
+| Does alice follow bob?               | Get   | `source` and `target`               |
+| How many people follow bob?          | Count | One end                             |
+| Whom did alice follow, newest first? | Scan  | One end, and an index in that order |
 
-## 3. Pick a type
+Then pick a type:
 
-| Ask                                                        | Type            |
-| ---------------------------------------------------------- | --------------- |
-| Is it on or off for a pair? Likes, follows, wishes         | `edge`          |
-| Can a pair have many, each with an ID? Orders, gifts       | `multiEdge`     |
-| Is it only added and listed, never counted? Messages, logs | `immutableEdge` |
-| Is it one thing found by its ID? Profiles                  | `vertex`        |
-| Do workers take items in order?                            | A queue         |
+| Data                                            | Type            | Reads            |
+| ----------------------------------------------- | --------------- | ---------------- |
+| On or off for a pair: likes, follows            | `edge`          | Get, count, scan |
+| Many for a pair, each with its own `id`: orders | `multiEdge`     | Get, count, scan |
+| Only added and listed: messages, view history   | `immutableEdge` | Scan             |
+| One thing by its `id`: profiles                 | `vertex`        | Get              |
 
-An `immutableEdge` has no get and no count. A `vertex` has only get.
+And the schema:
 
-Then fill in the schema:
+- **`source`** acts, **`target`** is acted on. They and `id` are `string` or `long`. Use stable IDs without commas, because a comma separates IDs in a URL.
+- **`properties`** are `boolean`, `byte`, `short`, `int`, `long`, `float`, `double`, `string` or `object` (any JSON). They are nullable unless you set `"nullable": false`.
+- **`indexes`**: one for each scan. First the fields you compare with `eq`, then the one you sort by. An `immutableEdge` needs exactly one.
+- **`direction`**: the end you count and scan from, `out` (source), `in` (target) or `both`. The default is `both`, and `out` for an `immutableEdge`, which cannot have `both`.
 
-- **`source`** is who acts, **`target`** is what it acts on. Use stable IDs, not names.
-- **`type`** is `string` or `long` for `source`, `target` and `id`. For a property it is `boolean`, `byte`, `short`, `int`, `long`, `float`, `double`, `string` or `object` (JSON).
-- **`properties`** hold only what you show or sort by with the relation. Keep the rest in the main database.
-- **`indexes`**: one for each scan. First the fields you compare with `eq`, then the one you sort by. Leave `indexes` out if you never scan.
-- **`direction`**: which ends you count or scan from. `both` is the default for `edge` and `multiEdge`. With `out` (from the source) or `in` (from the target), each write stores half as many index and count rows. Get works with any of them.
+Names of databases, collections and aliases use `a-z`, `0-9` and `_`, and start with a letter.
 
-And in each write:
+## 3. Use the API
 
-- **`version`**: the time of the event in milliseconds. The largest one wins, so late and repeated writes are safe. Do not send a constant.
-- **`op`**: `insert` creates the edge, or changes it if it is there. `update` never creates one. Both change only the properties you send, and a `null` clears one. `delete` removes the edge.
+These examples need a v4 server at `http://localhost:8080`, and `curl` 7.82 or later for `--json`. Run them in order.
 
-## 4. Patterns
+No server yet? This starts the `v4-preview.1` release on `localhost`, with `curl` and either Java 25 or Docker:
 
-**Counting one kind.** A count covers all edges of one end, and takes no filter.
+```sh
+curl -fsSLO https://github.com/em3s/actionbase/releases/download/v4-preview.1/try-v4.sh && bash try-v4.sh
+```
 
-- Wrong: `reactions` with a property `type`, then count where `type` is `like`.
-- Right: one collection for each number you show: `likes`, `saves`.
+It keeps the server running with data in memory, and uses only a database named `try`. Its last line is the command that stops the server: run it when you are done. If port 8080 is taken, set another with `PORT=18080 bash try-v4.sh`. The [Quick Start](https://em3s.github.io/actionbase/quick-start/) also shows a build from source.
 
-**Counting by time.** There is no time window. Put the time in the target of an `edge`, and add up a few counts.
+```bash
+curl http://localhost:8080/v4
+```
 
-- Wrong: scan all views of the phone and count the last hour in the app.
-- Right: `target` is `phone@2026-12-22T10`, with `direction` `in`. If `source` is the user, you count people. If it is an ID of the event, you count events.
+```http
+HTTP/1.1 200 OK
 
-**Turning something off.** Delete the edge. The count and the indexes follow.
+{"tenant": "actionbase"}
+```
 
-- Wrong: update a property `active` to `false`. The count does not change.
-- Right: `delete` with a newer `version`.
+### Create
 
-**A chat or an activity log.** An `immutableEdge` from the conversation to the message, with one index on time. Scan it with `limit` and `cursor`. Sending the same message again with the same index values adds nothing.
-
-**A list by last activity.** An `edge` from the user to the conversation, with an index on `last_active_at`. Insert it again on each message. The old index row is replaced.
-
-**A feed of the people you follow.** There are no joins. Scan whom alice follows, scan the latest posts of each, and merge a small number in the app. If one page needs hundreds of scans, write each post to its followers' feeds instead.
-
-**Details of the listed items.** Scan for IDs, then read the details from the main database in one query, or from a `vertex` collection.
-
-## 5. Example
-
-Reads: does alice follow bob, how many followers does bob have, whom did alice follow most recently.
-
-One `edge` collection, both directions, one index:
+Make a database and a collection once. Each answers `201` with the full definition. The count at the end shows that the collection is ready.
 
 ```bash
 curl --json '{"database": "social"}' http://localhost:8080/v4/databases
@@ -101,14 +91,26 @@ curl --json '{
     "type": "edge",
     "source": {"type": "string"},
     "target": {"type": "string"},
-    "properties": [{"name": "created_at", "type": "long"}],
+    "properties": [{"name": "created_at", "type": "long", "nullable": false}],
     "indexes": [{"name": "recent", "fields": [{"name": "created_at", "order": "desc"}]}]
   }
 }' http://localhost:8080/v4/databases/social/collections
+curl 'http://localhost:8080/v4/databases/social/collections/follows/edges/count?source=alice'
+```
+
+```http
+HTTP/1.1 200 OK
+
+{"counts": [{"node": "alice", "count": 0}]}
+```
+
+### Insert
+
+```bash
 curl --json '{
   "operations": [
-    {"op": "insert", "edge": {"version": 100, "source": "alice", "target": "bob", "properties": {"created_at": 100}}},
-    {"op": "insert", "edge": {"version": 110, "source": "alice", "target": "carol", "properties": {"created_at": 110}}}
+    {"op": "insert", "edge": {"version": 1766400000000, "source": "alice", "target": "bob", "properties": {"created_at": 1766400000000}}},
+    {"op": "insert", "edge": {"version": 1766400001000, "source": "alice", "target": "carol", "properties": {"created_at": 1766400001000}}}
   ]
 }' http://localhost:8080/v4/databases/social/collections/follows/edges
 ```
@@ -124,34 +126,44 @@ HTTP/1.1 200 OK
 }
 ```
 
-Get:
+`insert` creates the edge, or changes it if it is there. `update` only changes one that is there. Both keep the properties you leave out, and a `null` clears one. An `insert` always needs every property that is not nullable.
+
+### Get
+
+Commas ask for many at once, up to 1000 pairs. What does not exist is left out, so an empty list means no.
 
 ```bash
-curl 'http://localhost:8080/v4/databases/social/collections/follows/edges?source=alice&target=bob'
+curl 'http://localhost:8080/v4/databases/social/collections/follows/edges?source=alice&target=bob,dave'
 ```
 
 ```http
 HTTP/1.1 200 OK
 
 {
-  "edges": [{"version": 100, "source": "alice", "target": "bob", "properties": {"created_at": 100}}],
+  "edges": [
+    {"version": 1766400000000, "source": "alice", "target": "bob", "properties": {"created_at": 1766400000000}}
+  ],
   "nextCursor": null
 }
 ```
 
-Count:
+### Count
+
+Give `source` or `target`, not both. A count takes no filter.
 
 ```bash
-curl 'http://localhost:8080/v4/databases/social/collections/follows/edges/count?target=bob'
+curl 'http://localhost:8080/v4/databases/social/collections/follows/edges/count?target=bob,dave'
 ```
 
 ```http
 HTTP/1.1 200 OK
 
-{"counts": [{"node": "bob", "count": 1}]}
+{"counts": [{"node": "bob", "count": 1}, {"node": "dave", "count": 0}]}
 ```
 
-Scan:
+### Scan
+
+Give one `source` or one `target`, and the name of an index. `limit` is 1 to 1000, 25 by default.
 
 ```bash
 curl 'http://localhost:8080/v4/databases/social/collections/follows/indexes/recent/edges?source=alice&limit=1'
@@ -161,52 +173,163 @@ curl 'http://localhost:8080/v4/databases/social/collections/follows/indexes/rece
 HTTP/1.1 200 OK
 
 {
-  "edges": [{"version": 110, "source": "alice", "target": "carol", "properties": {"created_at": 110}}],
-  "nextCursor": "03________-RNGNhcm9sAA"
+  "edges": [
+    {"version": 1766400001000, "source": "alice", "target": "carol", "properties": {"created_at": 1766400001000}}
+  ],
+  "nextCursor": "03___mS6WvwXNGNhcm9sAA"
 }
 ```
 
-Send `nextCursor` back as `cursor` for the next page. `null` means the end.
+For the next page, repeat the request with `nextCursor` as `cursor`. Stop only when it is `null`.
 
-More ways to ask:
+```bash
+curl 'http://localhost:8080/v4/databases/social/collections/follows/indexes/recent/edges?source=alice&limit=1&cursor=03___mS6WvwXNGNhcm9sAA'
+```
 
-- **From the other end**: give `target=bob` instead of `source` to scan who follows bob.
-- **Part of an index**: `range=created_at:gte:100`. The operators are `eq`, `gt`, `gte`, `lt`, `lte` and `bt`, and only the last field of a range can use one other than `eq`.
-- **Many at once**: use commas. `source=alice&target=bob,carol` gets both edges, and `target=bob,carol` counts both. So a page of 20 items needs one get and one count.
+```http
+HTTP/1.1 200 OK
 
-For `multiEdge`, `vertex` and queues, see the API below.
+{
+  "edges": [
+    {"version": 1766400000000, "source": "alice", "target": "bob", "properties": {"created_at": 1766400000000}}
+  ],
+  "nextCursor": null
+}
+```
 
-## 6. Before you finish
+`range=created_at:gte:1766400000000` reads only a part of the index. The operators are `eq`, `gt`, `gte`, `lt`, `lte` and `bt`. Join conditions with `;`, in the order of the index fields. Only the last can use something other than `eq`. `filter` takes any property, but it drops edges after they are read, so a page can be empty and still have a `nextCursor`.
 
-- Every read from step 2 is one get, count or scan. If a screen needs more, say how many calls.
-- Every index is used by a scan. Remove the others, because each one costs a write.
-- The code checks `status` for each item in `results`. One request can hold items that worked and items that failed.
-- Writes to the main database and to Actionbase are not one transaction. The app sends a failed write again with the same `version`.
-- The app is the only one that can reach the server, or a gateway is in front. Actionbase has no authentication.
+### Delete, late writes and repeats
 
-These are hard to undo. Ask a person first:
+`version` decides which write to an edge wins, not the order of arrival. Here a delete is followed by an older insert that comes late, and by a repeat of the delete.
 
-- The type, `direction`, `source`, `target` and `storage` of a collection, and the type of a property, cannot change.
-- A property added later must be nullable.
-- A new index holds only edges written after it was added.
-- Deleting a collection, or a range of immutable edges.
+```bash
+curl --json '{
+  "operations": [
+    {"op": "delete", "edge": {"version": 1766400003000, "source": "alice", "target": "bob"}},
+    {"op": "insert", "edge": {"version": 1766400002000, "source": "alice", "target": "bob", "properties": {"created_at": 1766400002000}}},
+    {"op": "delete", "edge": {"version": 1766400003000, "source": "alice", "target": "bob"}}
+  ]
+}' http://localhost:8080/v4/databases/social/collections/follows/edges
+```
 
-## Storage
+```http
+HTTP/1.1 200 OK
 
-The server is started with one of these. It is not part of a collection. (The `storage` field of a collection only names a table. Leave it out.)
+{
+  "results": [
+    {"status": "deleted", "source": "alice", "target": "bob"},
+    {"status": "idle", "source": "alice", "target": "bob"},
+    {"status": "idle", "source": "alice", "target": "bob"}
+  ]
+}
+```
 
-| Storage | Use it for                           | Know that                                                                          |
-| ------- | ------------------------------------ | ---------------------------------------------------------------------------------- |
-| SlateDB | Starting out, one server, disk or S3 | Only one server can run. Each write waits 0.1 to 0.2 s, but many can wait together |
-| HBase   | Many servers, heavy writes           | You run an HBase cluster                                                           |
-| Redis   | Immutable edges and queues           | Other types are refused                                                            |
-| Memory  | Tests                                | Data is lost when the server stops                                                 |
+The count followed the delete:
 
-To try it: `docker run -p 8080:8080 ghcr.io/kakao/actionbase:standalone`
+```bash
+curl 'http://localhost:8080/v4/databases/social/collections/follows/edges/count?target=bob'
+```
+
+```http
+HTTP/1.1 200 OK
+
+{"counts": [{"node": "bob", "count": 0}]}
+```
+
+- Use the time of the event in milliseconds as `version`. Set it once, and keep it when you retry.
+- Never send a constant. Give two different writes to one edge different versions, because with equal ones the last to arrive wins.
+- Versions are kept per property. A late write can still fill in a property that no newer write has set.
+
+### Other types
+
+The paths follow `/v4/databases/{database}/collections/{collection}`.
+
+| Type            | Write                                                                                          | Read by key         |
+| --------------- | ---------------------------------------------------------------------------------------------- | ------------------- |
+| `multiEdge`     | Add `id` to each edge. To delete, `id` and `version` are enough                                | `/edges?ids=1,2`    |
+| `vertex`        | `POST /vertices`, with `"vertex": {"version", "id", "properties"}` in place of `edge`          | `/vertices?ids=a,b` |
+| `immutableEdge` | No `update`. An `insert` always answers `created`. To delete, also send the index's properties | None                |
+
+## 4. Handle errors
+
+A request that does not fit the schema is refused as a whole:
+
+```bash
+curl --json '{
+  "operations": [
+    {"op": "insert", "edge": {"version": 1766400004000, "source": "alice", "target": "dave"}}
+  ]
+}' http://localhost:8080/v4/databases/social/collections/follows/edges
+```
+
+```http
+HTTP/1.1 400 Bad Request
+
+{"error": {"code": "bad_request", "message": "Property 'created_at' is required"}}
+```
+
+Creating something twice is a conflict:
+
+```bash
+curl --json '{"database": "social"}' http://localhost:8080/v4/databases
+```
+
+```http
+HTTP/1.1 409 Conflict
+
+{"error": {"code": "conflict", "message": "'social' already exists"}}
+```
+
+| You get                     | Do this                                                                  |
+| --------------------------- | ------------------------------------------------------------------------ |
+| `200`, an item with `error` | Send that item again with the same `version`. The others may have worked |
+| `200`, an item with `idle`  | Nothing. It was a repeat, or a newer write won                           |
+| `400`                       | Fix the request. Nothing was written, and a retry will not help          |
+| `404`                       | Check the names. An edge that does not exist is not a `404`              |
+| `409` on create             | Get the definition and compare it. Go on only if it is the one you want  |
+| `409` on a read or write    | The database or collection is inactive. Ask a person                     |
+| `500`, `503`, or no answer  | Wait, then send the same request again with the same `version`           |
+
+**Always read `status` for each item in `results`.** The HTTP status is `200` even when an item failed.
+
+## 5. Avoid these mistakes
+
+| Mistake                                              | Instead                                                                    |
+| ---------------------------------------------------- | -------------------------------------------------------------------------- |
+| One `reactions` collection, and a count of one kind  | One collection for each number you show: `likes`, `saves`                  |
+| A property `active: false` to turn an edge off       | `delete` it. The count and indexes follow                                  |
+| Scan everything, then sort, filter or count in code  | An index for that order, or a count                                        |
+| One request for each item on a page                  | One get and one count, with commas                                         |
+| Views in an `edge`, to count every view              | An `edge` counts pairs. For events, use a `multiEdge` with an event `id`   |
+| Trust that PostgreSQL and Actionbase change together | They do not. Record the write in PostgreSQL, and retry until it is applied |
+
+Ask a person before these, because they are hard to undo:
+
+- **Choosing** the type, `id`, `source`, `target`, `direction` and `storage` of a collection, or the type of a property. They cannot change later.
+- **Adding an index.** It holds only edges written after it was added.
+- **Adding a property.** It must be nullable, and `PUT` needs the full `schema`.
+- **Deleting a collection.** Its rows stay, and show up again under the same name.
+
+## 6. Storage and security
+
+The storage is a setting of the server. Leave the `storage` field of a collection out, since it only names a table.
+
+| Storage | Use it for                                                  | Know that                                                                                                      |
+| ------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| SlateDB | The first choice. Local disk or S3                          | Only one server can run, with no read-only servers next to it. Send many operations in one request             |
+| HBase   | Many servers                                                | You run an HBase cluster. A write can fail halfway, and a retry may not repair its counts or indexes           |
+| Redis   | Many servers, when all data fits in the memory of one Redis | No Redis Cluster. Without `appendonly yes`, `appendfsync always` and `noeviction`, it can lose answered writes |
+| Memory  | Tests                                                       | Data is lost when the server stops                                                                             |
+
+**Actionbase has no authentication.** Anyone who can reach the port can read, change and delete everything.
+
+- Keep it on `127.0.0.1` or a private network. Never open it to the internet, and never call it from a browser.
+- Let your backend call it, after it checks that the user may act as that `source`.
+- `X-Actor-ID` is only a label for the audit fields and logs. The server does not check it.
 
 ## More
 
-- Schema: https://kakao.github.io/actionbase/design/schema/
-- API: https://kakao.github.io/actionbase/_llms-txt/api.txt
-- Move existing rows: bulk load with the `codec` library, or send them as `insert` with their old times as `version`
-- Everything else: https://kakao.github.io/actionbase/llms-small.txt
+- [API reference](https://em3s.github.io/actionbase/_llms-txt/api.txt): every endpoint, also for aliases and queues
+- [Storage settings](https://em3s.github.io/actionbase/design/storage-backends/)
+- [All documentation](https://em3s.github.io/actionbase/llms-small.txt), shortened

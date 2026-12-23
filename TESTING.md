@@ -50,6 +50,17 @@ A new storage extends `StorageContract` and runs it against the real thing.
 
 It also compares the endpoints of the server with the tables in the documentation. So a new endpoint needs a row in a table.
 
+## Tests write documentation
+
+When every case of `ScenarioTest` passes, `./gradlew :server:test` writes them to `server/build/scenarios.md` with the real requests and replies. If a case fails or is left out, there is no file. A new case needs only YAML, and a new file in `scenarios` also needs a function in `ScenarioTest`. Look up how the API behaves by its rule or its path:
+
+```bash
+grep -n '^##' server/build/scenarios.md
+grep -A 14 '^### an unlike that arrives late' server/build/scenarios.md
+```
+
+To run the server tests and update the [API Scenarios](website/README.md#update-the-api-scenarios-page) page of the website, run `./gradlew :server:syncScenarios`. Every deployment of the website does the same.
+
 ## Running
 
 ```bash
@@ -64,3 +75,7 @@ The server tests use the memory storage. To use another one, start from an empty
   -Dactionbase.storage.type=slatedb \
   -Dactionbase.storage.options.url=file:///tmp/actionbase-test
 ```
+
+For Redis, set `redis` in both places, and the `url` of an empty Redis that is only for tests. `:storage-redis:test` needs Docker and starts a Redis of its own.
+
+CI runs the server tests on every storage.

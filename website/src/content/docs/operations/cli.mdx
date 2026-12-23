@@ -9,11 +9,10 @@ The CLI calls the API, loads example data, and moves metadata from v3.
 
 ## Install
 
-Build it with Go 1.21 or later. The binary is `build/actionbase`.
+Build it with Go 1.21 or later, from a checkout of the v4 source. A CLI from before v4 does not work with v4. Put `build/actionbase` on your `PATH`.
 
 ```bash
-git clone https://github.com/kakao/actionbase.git
-cd actionbase/cli
+cd cli
 make build
 ```
 
@@ -57,7 +56,7 @@ actionbase load likes.yaml
       - { op: insert, edge: { version: __CURRENT_TIMESTAMP__, source: alice, target: phone } }
 ```
 
-`__CURRENT_TIMESTAMP__` becomes the time in milliseconds.
+A request is a `POST` unless it has a `method`. `__CURRENT_TIMESTAMP__` becomes the time in milliseconds.
 
 ## Move metadata from v3
 

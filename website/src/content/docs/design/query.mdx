@@ -26,7 +26,7 @@ Each side has its own counts and indexes, so both cost the same. The schema's `d
 
 |          | Range                      | Filter                          |
 | -------- | -------------------------- | ------------------------------- |
-| Works on | Index fields, in order     | Any property                    |
+| Works on | Index fields, in order     | Any property but an `object`    |
 | Applied  | In storage, before reading | In the server, after reading    |
 | Cost     | Reads only what matches    | Reads up to `limit`, then drops |
 

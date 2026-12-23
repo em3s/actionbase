@@ -26,7 +26,8 @@ jobs:
             tasks: :storage-slatedb:test :server:test :server:bootJar -Pstorage=slatedb
             url: file:///tmp/actionbase
           - storage: redis
-            tasks: :storage-redis:test :server:bootJar -Pstorage=redis
+            tasks: :storage-redis:test :server:test :server:bootJar -Pstorage=redis
+            url: redis://127.0.0.1:6379
           - storage: hbase
             tasks: :storage-hbase:test :server:test :server:bootJar -Pstorage=hbase
     env:
@@ -47,6 +48,9 @@ jobs:
           docker run -d -p 9092:9092 apache/kafka:4.4.0
           docker run -d -p 18080:80 ghcr.io/s2-streamstore/s2 lite
         if: matrix.storage == 'memory'
+      - name: Start Redis
+        run: docker run -d -p 127.0.0.1:6379:6379 redis:8
+        if: matrix.storage == 'redis'
       - name: Start HBase
         run: docker compose -f dev/hbase/compose.yml up -d
         if: matrix.storage == 'hbase'

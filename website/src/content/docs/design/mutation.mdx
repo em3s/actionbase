@@ -26,7 +26,7 @@ flowchart TD
 
 - A key is `source` and `target` for an edge, and `id` for a multi edge or a vertex.
 - Operations on the same key in one request run in order, under one lock. Different keys run side by side.
-- A write that cannot get its lock within 5 seconds fails. A lock left by a crashed server is cleared after 60 seconds.
+- A write that cannot get its lock within about 5 seconds fails. A lock left by a crashed server is cleared after 60 seconds.
 
 [Immutable edges](/design/schema/#immutable-edges) skip the lock, the read and the CDC.
 
@@ -53,7 +53,7 @@ alice likes at 100, unlikes at 200 and likes again at 300. The unlike arrives la
 | `insert` | 300     | Exists | 1     |
 | `delete` | 200     | Exists | 1     |
 
-The result is the same in any order, and sending a write twice does no harm. So it is safe to retry with the same `version`.
+The result is the same in any order, and sending a write twice does no harm. So retry with the same `version`. On HBase, a retry [may not complete a half-stored write](/operations/hbase/#failures).
 
 Give each action its own `version`. If an `insert` and a `delete` have the same one, the one that arrives last wins, so their order matters.
 
@@ -68,13 +68,13 @@ Properties have versions too. An `insert` or `update` changes only the ones it n
 
 ## What you can count on
 
-| Promise                           | Because                                                           |
-| --------------------------------- | ----------------------------------------------------------------- |
-| No lost updates on a key          | One write at a time holds its lock                                |
-| Late and repeated writes are safe | The largest version wins                                          |
-| Writes can be replayed            | The [WAL](/operations/wal-cdc/) has each one before it is applied |
+| Promise                           | Because                                                                               |
+| --------------------------------- | ------------------------------------------------------------------------------------- |
+| No lost updates on a key          | One write at a time holds its lock, unless you send `lock=false`                      |
+| Late and repeated writes are safe | The largest version wins                                                              |
+| Writes can be replayed            | The [WAL](/operations/wal-cdc/), if you turn it on, has each one before it is applied |
 
-Whether state, indexes and counts are stored all together or not at all depends on the [storage](/design/storage-backends/). There is no transaction across keys.
+Whether state, indexes and counts are stored all together or not at all depends on the [storage](/design/storage-backends/). There is no transaction across keys, so some operations of a request can fail while others are stored.
 
 ## Next steps
 

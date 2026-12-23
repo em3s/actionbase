@@ -5,10 +5,12 @@ on:
     branches: [ main ]
     paths:
       - "website/**"
+      - "server/src/test/**"
+      - "server/build.gradle.kts"
       - ".github/workflows/website-ci.yml"
 
   pull_request:
-    branches: [ main ]
+    branches: [ main, v4 ]
     types:
       - opened
       - reopened
@@ -16,6 +18,8 @@ on:
       - ready_for_review
     paths:
       - "website/**"
+      - "server/src/test/**"
+      - "server/build.gradle.kts"
       - ".github/workflows/website-ci.yml"
 
 jobs:
@@ -38,6 +42,20 @@ jobs:
       - name: Install dependencies
         working-directory: ./website
         run: npm ci
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+
+      - name: Test the server and sync the scenarios
+        run: ./gradlew :server:syncScenarios
 
       - name: Run ESLint
         working-directory: ./website

@@ -5,11 +5,11 @@ sidebar:
   order: 3
 ---
 
-Use the `actionbase:<version>-hbase` image. It is the only one with the HBase and Hadoop libraries.
+Use an image [built with `STORAGE=hbase`](/design/storage-backends/). It is the only one with the HBase and Hadoop libraries.
 
 ## Connect
 
-Give the client settings you would put in `hbase-site.xml` as options. Names start with `hbase.` or `hadoop.`.
+Give the client settings you would put in `hbase-site.xml` as options. Only names that start with `hbase.` or `hadoop.` are passed on. Others, such as `zookeeper.znode.parent`, are ignored.
 
 ```yaml
 actionbase:
@@ -44,8 +44,15 @@ Many collections can share a table. Each row key starts with a hash, so rows spr
 
 ## Many servers
 
-Servers keep no data of their own, so you can add and remove them freely. Locks are rows in HBase and work across servers. A new definition reaches every server within `actionbase.refresh-every` (1 minute).
+Servers keep no data of their own, so you can add and remove them freely. Locks are rows in HBase and work across servers. They expire by the clock of the server, so keep the clocks in sync. A new definition reaches every server within `actionbase.refresh-every` (1 minute).
 
 ## Failures
 
-HBase changes one row at a time. If a write fails halfway, its result is `error`. Send it again with the same `version`. To find rows that no longer agree, compare state with indexes and counts from a snapshot, as told in [HBase Consistency](/stories/how-we-survived/hbase-consistency/).
+HBase changes one row at a time, so a write can fail halfway. Its result is `error`. Send it again with the same `version`, but know what that repairs:
+
+- **Nothing was stored**: the retry stores it all.
+- **The state was stored, but not every index or count**: the retry finds nothing to change and answers `idle`. The missing rows stay missing.
+- **A count was stored, but not the state**: the retry counts again, and the count is wrong.
+- **Immutable edges**: the retry writes the same rows again, so it is always safe.
+
+Log each `error`. To find rows that no longer agree, compare state with indexes and counts from a snapshot, as told in [HBase Consistency](/stories/how-we-survived/hbase-consistency/). v4 does not come with a tool for this.

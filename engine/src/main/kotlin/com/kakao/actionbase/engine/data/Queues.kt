@@ -114,8 +114,8 @@ class Queues(
         until: Long?,
     ): String? =
         when {
-            after != null && until != null -> "$SEQ:bt:${after + 1},$until"
-            after != null -> "$SEQ:gt:$after"
+            after != null && (until == null || after == Long.MAX_VALUE) -> "$SEQ:gt:$after"
+            after != null -> "$SEQ:bt:${after + 1},$until"
             until != null -> "$SEQ:lte:$until"
             else -> null
         }

@@ -12,6 +12,7 @@ import com.kakao.actionbase.engine.data.Origin
 import com.kakao.actionbase.engine.data.Result
 import com.kakao.actionbase.engine.data.Sent
 import com.kakao.actionbase.engine.data.Vertices
+import org.springframework.util.MultiValueMap
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -134,11 +135,16 @@ class CollectionApi(
         @RequestParam target: String?,
         @RequestParam range: String?,
         @RequestParam(defaultValue = "25") limit: Int,
+        @RequestParam query: MultiValueMap<String, String>,
         origin: Origin,
-    ): Mono<Deleted> =
-        start(source, target).let { (direction, node) ->
+    ): Mono<Deleted> {
+        require("filter" !in query) { "A range delete does not take a filter" }
+        val unknown = query.keys - setOf("source", "target", "range", "limit")
+        require(unknown.isEmpty()) { "A range delete does not take '${unknown.first()}'" }
+        return start(source, target).let { (direction, node) ->
             mutations.deleteRange(database, collection, index, node, direction, range, limit, origin).map(::Deleted)
         }
+    }
 
     private fun <T : Any> start(
         source: T?,

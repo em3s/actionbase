@@ -79,7 +79,7 @@ HTTP/1.1 200 OK
 }
 ```
 
-The server gives each message an `id`. Sending again makes a new message. As with [edges](/api-references/mutation/#results), check each `status`: it is `created` or `error`.
+The server gives each message an `id`. Sending again makes a new message, even after an `error`, because the first one may have been stored. As with [edges](/api-references/mutation/#results), check each `status`: it is `created` or `error`.
 
 ## Poll
 
@@ -126,7 +126,7 @@ If a batch ends between messages with the same `seq`, the rest are skipped by `a
 
 ## Commit
 
-After the work is done, delete every message up to and including `until`. Use `next` from the poll.
+After the work is done, delete every message up to and including `until`. Use `next` from the poll. This also deletes messages that were sent after your poll with a `seq` up to `until`, so send a `seq` greater than those already polled. If a commit fails, some messages may be gone already, and it is safe to send it again.
 
 ```bash
 curl -X DELETE 'http://localhost:8080/v4/databases/shop/queues/reminders/partitions/1/messages?until=200'

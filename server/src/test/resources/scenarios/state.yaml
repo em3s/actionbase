@@ -75,3 +75,228 @@
   then:
     reply: {results: [{status: created}, {status: updated}, {status: deleted}, {status: created, source: bob}]}
     collections/likes/edges/count?target=phone: {counts: [{count: 1}]}
+
+- name: an unlike that arrives before its like still removes it
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: delete, edge: {version: 200, source: alice, target: phone}}]}}
+  when: {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone, properties: {price: 10}}}]}}
+  then:
+    reply: {results: [{status: idle}]}
+    collections/likes/edges?source=alice&target=phone: {edges: []}
+    collections/likes/indexes/cheap/edges?source=alice: {edges: []}
+    collections/likes/edges/count?source=alice: {counts: [{count: 0}]}
+    collections/likes/edges/count?target=phone: {counts: [{count: 0}]}
+
+- name: an unlike that arrives after a newer like clears only the older properties
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone, properties: {price: 10, memo: old}}}]}}
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 300, source: alice, target: phone, properties: {price: 12}}}]}}
+  when: {post: collections/likes/edges, body: {operations: [{op: delete, edge: {version: 200, source: alice, target: phone}}]}}
+  then:
+    reply: {results: [{status: updated}]}
+    collections/likes/edges?source=alice&target=phone: {edges: [{version: 300, properties: {price: 12, memo: null}}]}
+    collections/likes/indexes/cheap/edges?target=phone: {edges: [{version: 300, source: alice, properties: {price: 12, memo: null}}]}
+    collections/likes/edges/count?source=alice: {counts: [{count: 1}]}
+
+- name: an update that arrives before its insert is kept
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: update, edge: {version: 200, source: alice, target: phone, properties: {price: 12}}}]}}
+  when: {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone, properties: {price: 10, memo: gift}}}]}}
+  then:
+    reply: {results: [{status: created}]}
+    collections/likes/indexes/cheap/edges?source=alice: {edges: [{version: 200, target: phone, properties: {price: 12, memo: gift}}]}
+    collections/likes/edges/count?target=phone: {counts: [{count: 1}]}
+
+- name: a changed index value leaves no old row in either direction, even when it is sent again
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone, properties: {price: 10}}}]}}
+  when:
+    post: collections/likes/edges
+    body:
+      operations:
+        - {op: update, edge: {version: 300, source: alice, target: phone, properties: {price: 30}}}
+        - {op: update, edge: {version: 300, source: alice, target: phone, properties: {price: 30}}}
+        - {op: update, edge: {version: 200, source: alice, target: phone, properties: {price: 20}}}
+  then:
+    reply: {results: [{status: updated}, {status: idle}, {status: idle}]}
+    collections/likes/indexes/cheap/edges?source=alice: {edges: [{version: 300, target: phone, properties: {price: 30}}]}
+    collections/likes/indexes/cheap/edges?target=phone: {edges: [{version: 300, source: alice, properties: {price: 30}}]}
+    collections/likes/indexes/recent/edges?source=alice: {edges: [{version: 300, target: phone}]}
+    collections/likes/edges/count?source=alice: {counts: [{count: 1}]}
+    collections/likes/edges/count?target=phone: {counts: [{count: 1}]}
+
+- name: ids with colons stay separate edges in one request
+  given: []
+  when:
+    post: collections/likes/edges
+    body:
+      operations:
+        - {op: insert, edge: {version: 100, source: "a:b", target: c}}
+        - {op: insert, edge: {version: 200, source: a, target: "b:c"}}
+  then:
+    reply: {results: [{status: created, source: "a:b", target: c}, {status: created, source: a, target: "b:c"}]}
+    collections/likes/edges?source=a:b&target=c: {edges: [{version: 100, source: "a:b", target: c}]}
+    collections/likes/edges?source=a&target=b:c: {edges: [{version: 200, source: a, target: "b:c"}]}
+    collections/likes/edges/count?source=a:b: {counts: [{node: "a:b", count: 1}]}
+    collections/likes/edges/count?source=a: {counts: [{node: a, count: 1}]}
+    collections/likes/edges/count?target=c: {counts: [{node: c, count: 1}]}
+    collections/likes/edges/count?target=b:c: {counts: [{node: "b:c", count: 1}]}
+
+- name: an old like sent again does not undo an unlike
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone}}, {op: delete, edge: {version: 200, source: alice, target: phone}}]}}
+  when: {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone}}]}}
+  then:
+    reply: {results: [{status: idle}]}
+    collections/likes/edges?source=alice&target=phone: {edges: []}
+    collections/likes/indexes/recent/edges?target=phone: {edges: []}
+    collections/likes/edges/count?source=alice: {counts: [{count: 0}]}
+
+- name: a second unlike is idle but still holds back older likes
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone}}, {op: delete, edge: {version: 200, source: alice, target: phone}}]}}
+  when: {post: collections/likes/edges, body: {operations: [{op: delete, edge: {version: 400, source: alice, target: phone}}, {op: insert, edge: {version: 300, source: alice, target: phone}}]}}
+  then:
+    reply: {results: [{status: idle}, {status: idle}]}
+    collections/likes/edges?source=alice&target=phone: {edges: []}
+    collections/likes/edges/count?target=phone: {counts: [{count: 0}]}
+
+- name: of a like and an unlike with the same version the last to arrive wins
+  given: []
+  when:
+    post: collections/likes/edges
+    body:
+      operations:
+        - {op: insert, edge: {version: 100, source: alice, target: phone}}
+        - {op: delete, edge: {version: 100, source: alice, target: phone}}
+        - {op: delete, edge: {version: 100, source: alice, target: cup}}
+        - {op: insert, edge: {version: 100, source: alice, target: cup}}
+  then:
+    reply: {results: [{status: created, target: phone}, {status: deleted, target: phone}, {status: idle, target: cup}, {status: created, target: cup}]}
+    collections/likes/indexes/recent/edges?source=alice: {edges: [{version: 100, target: cup}]}
+    collections/likes/edges/count?source=alice: {counts: [{count: 1}]}
+
+- name: an update alone does not create an edge
+  given: []
+  when: {post: collections/likes/edges, body: {operations: [{op: update, edge: {version: 100, source: alice, target: phone, properties: {price: 10}}}]}}
+  then:
+    reply: {results: [{status: idle}]}
+    collections/likes/edges?source=alice&target=phone: {edges: []}
+    collections/likes/indexes/cheap/edges?source=alice: {edges: []}
+    collections/likes/edges/count?target=phone: {counts: [{count: 0}]}
+
+- name: an update after an unlike does not bring the edge back
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone}}, {op: delete, edge: {version: 200, source: alice, target: phone}}]}}
+  when: {post: collections/likes/edges, body: {operations: [{op: update, edge: {version: 300, source: alice, target: phone, properties: {price: 12}}}]}}
+  then:
+    reply: {results: [{status: idle}]}
+    collections/likes/edges?source=alice&target=phone: {edges: []}
+    collections/likes/indexes/cheap/edges?target=phone: {edges: []}
+    collections/likes/edges/count?source=alice: {counts: [{count: 0}]}
+
+- name: a like between an unlike and a later update shows the update
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone, properties: {memo: old}}}]}}
+    - {post: collections/likes/edges, body: {operations: [{op: delete, edge: {version: 200, source: alice, target: phone}}]}}
+    - {post: collections/likes/edges, body: {operations: [{op: update, edge: {version: 400, source: alice, target: phone, properties: {price: 12}}}]}}
+  when: {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 300, source: alice, target: phone, properties: {price: 10}}}]}}
+  then:
+    reply: {results: [{status: created}]}
+    collections/likes/edges?source=alice&target=phone: {edges: [{version: 400, properties: {price: 12, memo: null}}]}
+    collections/likes/indexes/cheap/edges?source=alice: {edges: [{version: 400, target: phone, properties: {price: 12}}]}
+    collections/likes/edges/count?target=phone: {counts: [{count: 1}]}
+
+- name: a late unlike removes an edge that was only updated since
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone}}, {op: update, edge: {version: 300, source: alice, target: phone, properties: {price: 12}}}]}}
+  when: {post: collections/likes/edges, body: {operations: [{op: delete, edge: {version: 200, source: alice, target: phone}}]}}
+  then:
+    reply: {results: [{status: deleted}]}
+    collections/likes/edges?source=alice&target=phone: {edges: []}
+    collections/likes/indexes/cheap/edges?source=alice: {edges: []}
+    collections/likes/edges/count?source=alice: {counts: [{count: 0}]}
+
+- name: writes that arrive newest first end in the same state
+  given: []
+  when:
+    post: collections/likes/edges
+    body:
+      operations:
+        - {op: insert, edge: {version: 300, source: alice, target: phone, properties: {memo: new}}}
+        - {op: delete, edge: {version: 200, source: alice, target: phone}}
+        - {op: insert, edge: {version: 100, source: alice, target: phone, properties: {price: 10, memo: old}}}
+  then:
+    reply: {results: [{status: created}, {status: idle}, {status: idle}]}
+    collections/likes/edges?source=alice&target=phone: {edges: [{version: 300, properties: {price: null, memo: new}}]}
+    collections/likes/indexes/recent/edges?target=phone: {edges: [{version: 300, source: alice}]}
+    collections/likes/edges/count?source=alice: {counts: [{count: 1}]}
+
+- name: updates to different properties both count in any order
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone, properties: {price: 10, memo: old}}}]}}
+    - {post: collections/likes/edges, body: {operations: [{op: update, edge: {version: 300, source: alice, target: phone, properties: {memo: new}}}]}}
+  when: {post: collections/likes/edges, body: {operations: [{op: update, edge: {version: 200, source: alice, target: phone, properties: {price: 20, memo: late}}}]}}
+  then:
+    reply: {results: [{status: updated}]}
+    collections/likes/edges?source=alice&target=phone: {edges: [{version: 300, properties: {price: 20, memo: new}}]}
+    collections/likes/indexes/cheap/edges?source=alice: {edges: [{version: 300, properties: {price: 20, memo: new}}]}
+
+- name: a cleared property is not filled again by an older write
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone, properties: {price: 10}}}]}}
+    - {post: collections/likes/edges, body: {operations: [{op: update, edge: {version: 300, source: alice, target: phone, properties: {price: null}}}]}}
+  when: {post: collections/likes/edges, body: {operations: [{op: update, edge: {version: 200, source: alice, target: phone, properties: {price: 20}}}]}}
+  then:
+    reply: {results: [{status: idle}]}
+    collections/likes/edges?source=alice&target=phone: {edges: [{version: 300, properties: {price: null}}]}
+    collections/likes/indexes/cheap/edges?source=alice&range=price:gte:0: {edges: []}
+
+- name: an update without properties still raises the version
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 100, source: alice, target: phone, properties: {price: 10}}}, {op: insert, edge: {version: 150, source: alice, target: cup}}]}}
+  when: {post: collections/likes/edges, body: {operations: [{op: update, edge: {version: 200, source: alice, target: phone}}]}}
+  then:
+    reply: {results: [{status: updated}]}
+    collections/likes/indexes/recent/edges?source=alice: {edges: [{version: 200, target: phone, properties: {price: 10}}, {version: 150, target: cup}]}
+    collections/likes/edges/count?source=alice: {counts: [{count: 2}]}
+
+- name: results keep the order of the request when edges are mixed
+  given: []
+  when:
+    post: collections/likes/edges
+    body:
+      operations:
+        - {op: insert, edge: {version: 100, source: alice, target: phone}}
+        - {op: insert, edge: {version: 100, source: bob, target: cup}}
+        - {op: delete, edge: {version: 200, source: alice, target: phone}}
+        - {op: update, edge: {version: 200, source: bob, target: cup, properties: {price: 5}}}
+        - {op: insert, edge: {version: 300, source: alice, target: phone}}
+  then:
+    reply:
+      results:
+        - {status: created, source: alice, target: phone}
+        - {status: created, source: bob, target: cup}
+        - {status: deleted, source: alice, target: phone}
+        - {status: updated, source: bob, target: cup}
+        - {status: created, source: alice, target: phone}
+    collections/likes/edges/count?source=alice,bob: {counts: [{node: alice, count: 1}, {node: bob, count: 1}]}
+    collections/likes/edges/count?target=phone,cup: {counts: [{node: phone, count: 1}, {node: cup, count: 1}]}
+
+- name: a write without a lock gives the same result
+  given:
+    - {post: "collections/likes/edges?lock=false", body: {operations: [{op: insert, edge: {version: 200, source: alice, target: phone, properties: {price: 10}}}]}}
+  when: {post: "collections/likes/edges?lock=false", body: {operations: [{op: delete, edge: {version: 100, source: alice, target: phone}}, {op: update, edge: {version: 300, source: alice, target: phone, properties: {price: 12}}}]}}
+  then:
+    reply: {results: [{status: idle}, {status: updated}]}
+    collections/likes/indexes/cheap/edges?source=alice: {edges: [{version: 300, target: phone, properties: {price: 12}}]}
+    collections/likes/edges/count?source=alice: {counts: [{count: 1}]}
+
+- name: versions below zero are ordered like any other
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: -9223372036854775808, source: alice, target: phone}}, {op: insert, edge: {version: -5, source: alice, target: cup}}]}}
+  when: {post: collections/likes/edges, body: {operations: [{op: delete, edge: {version: -10, source: alice, target: phone}}, {op: delete, edge: {version: -10, source: alice, target: cup}}]}}
+  then:
+    reply: {results: [{status: deleted, target: phone}, {status: idle, target: cup}]}
+    collections/likes/indexes/recent/edges?source=alice: {edges: [{version: -5, target: cup}]}
+    collections/likes/edges/count?source=alice: {counts: [{count: 1}]}

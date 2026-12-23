@@ -5,23 +5,33 @@ sidebar:
   order: 6
 ---
 
-A server keeps everything in one storage: definitions, state, indexes and counts. Pick the one that fits.
+A server keeps everything in one storage: definitions, state, indexes and counts. Pick the one that fits:
 
-|                               | HBase                        | SlateDB                               | Redis                        | Memory             |
-| ----------------------------- | ---------------------------- | ------------------------------------- | ---------------------------- | ------------------ |
-| Good for                      | Large services               | Small and medium services, one server | Append-only data and queues  | Tests and trials   |
-| Collection types              | All                          | All                                   | `immutableEdge` and queues   | All                |
-| Servers                       | Many                         | One                                   | Many                         | One                |
-| Data lives in                 | An HBase cluster             | Local disk or object storage          | One Redis server             | The process        |
-| Survives a restart            | Yes                          | Yes                                   | As your Redis is set up      | No                 |
-| A write is all or nothing     | Per row only                 | Yes                                   | Yes                          | Yes                |
-| Lock                          | A row in HBase               | Inside the process                    | Not needed                   | Inside the process |
-| Can also hold the WAL and CDC | Yes                          | No                                    | No                           | No                 |
-| Image                         | `actionbase:<version>-hbase` | `actionbase:<version>-slatedb`        | `actionbase:<version>-redis` | In every image     |
+- **SlateDB** if one server is enough. It needs only a disk or a bucket.
+- **Redis** if you need several servers, and all data fits in the memory of one Redis.
+- **HBase** if the data or the load is too large for one machine.
 
-All of them use the same [keys and values](/internals/encoding/).
+|                               | HBase            | SlateDB                               | Redis                    | Memory             |
+| ----------------------------- | ---------------- | ------------------------------------- | ------------------------ | ------------------ |
+| Good for                      | Large services   | Small and medium services, one server | Data that fits in memory | Tests and trials   |
+| Collection types              | All              | All                                   | All                      | All                |
+| Servers                       | Many             | One                                   | Many                     | One                |
+| Data lives in                 | An HBase cluster | Local disk or object storage          | One Redis server         | The process        |
+| Survives a restart            | Yes              | Yes                                   | As your Redis is set up  | No                 |
+| A write is all or nothing     | Per row only     | Yes                                   | Yes                      | Yes                |
+| Lock for writes               | A row in HBase   | Inside the process                    | A key in Redis           | Inside the process |
+| Can also hold the WAL and CDC | Yes              | No                                    | No                       | No                 |
+| Build the image with          | `STORAGE=hbase`  | `STORAGE=slatedb` (default)           | `STORAGE=redis`          | In every image     |
 
-HBase writes the rows of one edge as a batch, and a batch can fail halfway. If you get an `error`, send the write again. Kakao also [checks the rows from time to time](/stories/how-we-survived/hbase-consistency/).
+All of them use the same [keys and values](/internals/encoding/), but there is no tool to move data between them. To change the storage, replay a full [WAL](/operations/wal-cdc/#replay) into the new one.
+
+To build an image, run this from a checkout of the v4 source:
+
+```bash
+docker build -f docker/standalone/Dockerfile --build-arg STORAGE=hbase -t actionbase:hbase .
+```
+
+HBase writes the rows of one edge as a batch, and a batch can fail halfway. A retry does not always repair that. See [Failures](/operations/hbase/#failures).
 
 ## Configure
 
@@ -37,13 +47,15 @@ There is no default storage. Without `actionbase.storage.type`, the server does 
 
 These are Spring Boot settings. Put them in `application.yaml`, or pass them as arguments like `--actionbase.storage.type=memory`.
 
+The image sets `ACTIONBASE_STORAGE_TYPE` and `ACTIONBASE_STORAGE_OPTIONS_URL=file:///data`, and environment variables win over `application.yaml`. In a container, pass the storage type and `url` as arguments or with `-e`.
+
 Definitions are in the table `<tenant>.system`. A collection or queue goes to `<tenant>.data`, unless its definition names another `storage`.
 
 ### Tenants
 
 A tenant is a group of servers with their own definitions and data. `actionbase.tenant` is fixed in the settings of a server, and no request can change it. It is `actionbase` by default and may have letters, digits and `_`.
 
-Several tenants can share an HBase cluster or a Redis server, because each has its own tables. With SlateDB, give each tenant its own `url`.
+Several tenants can share an HBase cluster or a Redis server, because each has its own tables. Do not let two tenants name the same `storage`. With SlateDB, give each tenant its own `url`.
 
 Ask a server for its tenant with [`GET /v4`](/api-references/). Every [WAL and CDC](/operations/wal-cdc/) record names it too.
 
@@ -64,7 +76,7 @@ Missing tables are created. Existing ones are used as they are. See [HBase](/ope
 
 ### SlateDB
 
-`url` is a folder or a bucket. Only one server may use it at a time.
+`url` is a folder or a bucket. Only one server may use it at a time, for reads too: v4 does not support SlateDB's read-only `DbReader`. When you replace a server, stop the old one first.
 
 ```yaml
 actionbase:
@@ -86,9 +98,11 @@ actionbase:
       url: redis://localhost:6379
 ```
 
-- Other types than `immutableEdge` need a read before each write, which this storage does not support. Creating such a collection returns `400`.
-- Redis Cluster is not supported.
+- All data has to fit in the memory of one Redis server. Set `maxmemory-policy noeviction`, because an evicted key is lost data.
+- Redis 6.2 or later is needed, as one standalone server. Redis Cluster is not supported.
 - Redis can lose its last writes in a crash. To keep every write that was answered, set `appendonly yes` and `appendfsync always` in Redis.
+- Redis copies to its replicas asynchronously. If one takes over, answered writes and locks can be missing.
+- If the connection is lost, requests fail until it is back. A write that was under way may still have been stored. Send it again with the same `version`. A queue message sent again can be there twice.
 
 ### Memory
 

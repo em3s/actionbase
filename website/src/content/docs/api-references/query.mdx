@@ -252,7 +252,7 @@ HTTP/1.1 200 OK
 }
 ```
 
-A **filter** drops edges after they are read. It takes any property, and for edges also `version`, `source` and `target`. A page can then have fewer edges than `limit`, or none, and still have a `nextCursor`. Go on until it is `null`.
+A **filter** drops edges after they are read. It takes any property except an `object`, and for edges also `version`, `source` and `target`. A page can then have fewer edges than `limit`, or none, and still have a `nextCursor`. Go on until it is `null`.
 
 ```bash
 curl 'http://localhost:8080/v4/databases/shop/collections/likes/indexes/recent/edges?target=phone&filter=price:lt:10'
@@ -269,4 +269,4 @@ HTTP/1.1 200 OK
 }
 ```
 
-A `null` property never matches a condition. A value cannot contain `;`.
+A `null` property never matches a condition. A value cannot contain `;`, and in `bt` and `in` it cannot contain a comma.

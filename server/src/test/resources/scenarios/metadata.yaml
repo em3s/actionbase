@@ -34,3 +34,231 @@
   then:
     reply: {status: 204}
     queues/mails: {error: {code: not_found}}
+
+- name: an alias can be pointed at a new collection and the old one keeps its edges
+  given:
+    - {post: collections/hearts/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone}}]}}
+    - {post: collections, body: {collection: likes_v2, schema: {type: edge, source: {type: string}, target: {type: string}}}}
+    - {post: collections/likes_v2/edges, body: {operations: [{op: insert, edge: {version: 2, source: alice, target: book}}]}}
+  when: {put: aliases/hearts, body: {collection: likes_v2}}
+  then:
+    reply: {alias: hearts, collection: likes_v2, audit: {revision: 2}}
+    collections/hearts/edges?source=alice&target=phone,book: {edges: [{version: 2, target: book}]}
+    collections/likes/edges?source=alice&target=phone,book: {edges: [{version: 1, target: phone}]}
+
+- name: PUT cannot rename a collection over another one
+  given: []
+  when: {put: collections/likes, body: {collection: users}}
+  then:
+    reply: {error: {code: bad_request, message: "The name 'likes' cannot change"}}
+    collections/likes: {collection: likes, schema: {type: edge}, audit: {revision: 1}}
+    collections/users: {collection: users, schema: {type: vertex}, audit: {revision: 1}}
+
+- name: PUT cannot rename an alias over another one
+  given:
+    - {post: aliases, body: {alias: people, collection: users}}
+  when: {put: aliases/hearts, body: {alias: people}}
+  then:
+    reply: {error: {code: bad_request, message: "The name 'hearts' cannot change"}}
+    aliases/hearts: {alias: hearts, collection: likes, audit: {revision: 1}}
+    aliases/people: {alias: people, collection: users, audit: {revision: 1}}
+
+- name: a definition shows the defaults of what was left out
+  given: []
+  when: {post: collections, body: {collection: wishes, schema: {type: edge, source: {type: string}, target: {type: long}, properties: [{name: price, type: long}], indexes: [{name: cheap, fields: [{name: price}]}]}}}
+  then:
+    reply:
+      schema: {source: {description: ""}, properties: [{name: price, nullable: true}], direction: both, indexes: [{name: cheap, fields: [{name: price, order: asc}]}]}
+      mode: sync
+      description: ""
+      active: true
+      audit: {revision: 1, createdBy: anonymous, updatedBy: anonymous}
+
+- name: a queue has 30 partitions if none are given, and they stay
+  given: [{post: queues, body: {queue: reminders}}]
+  when: {put: queues/reminders, body: {partitions: 60}}
+  then:
+    reply: {error: {code: bad_request, message: The partitions and storage of a queue cannot change}}
+    queues/reminders: {partitions: 30, audit: {revision: 1}}
+
+- name: a name uses small letters, digits and underscores
+  given: []
+  when: {post: collections, body: {collection: Likes, schema: {type: vertex, id: {type: string}}}}
+  then:
+    reply: {error: {code: bad_request, message: "'Likes' is not a valid name. Use a-z, 0-9 and _, start with a letter, at most 64 characters"}}
+    collections/Likes: {error: {code: not_found}}
+
+- name: a name has at most 64 characters
+  given:
+    - {post: aliases, body: {alias: a234567890123456789012345678901234567890123456789012345678901234, collection: likes}}
+  when: {post: aliases, body: {alias: a2345678901234567890123456789012345678901234567890123456789012345, collection: likes}}
+  then:
+    reply: {error: {code: bad_request}}
+    aliases/a234567890123456789012345678901234567890123456789012345678901234: {collection: likes}
+    aliases/a2345678901234567890123456789012345678901234567890123456789012345: {error: {code: not_found}}
+
+- name: a list shows only its own kind
+  given: []
+  when: {get: aliases}
+  then:
+    reply: {aliases: [{alias: hearts, collection: likes}]}
+    queues: {queues: [{queue: mails, partitions: 1}]}
+    collections/mails: {error: {code: not_found}}
+    collections/hearts: {error: {code: not_found}}
+
+- name: an alias cannot point at another alias
+  given: []
+  when: {post: aliases, body: {alias: loves, collection: hearts}}
+  then:
+    reply: {error: {code: bad_request}}
+    aliases/loves: {error: {code: not_found}}
+
+- name: an alias cannot be pointed at a queue
+  given: []
+  when: {put: aliases/hearts, body: {collection: mails}}
+  then:
+    reply: {error: {code: bad_request}}
+    aliases/hearts: {collection: likes, audit: {revision: 1}}
+
+- name: a query through an alias reads its collection
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone}}]}}
+  when: {get: "collections/hearts/indexes/recent/edges?source=alice"}
+  then:
+    reply: {edges: [{version: 1, source: alice, target: phone}]}
+    collections/hearts/edges/count?target=phone: {counts: [{node: phone, count: 1}]}
+
+- name: a collection cannot be deleted while an alias points at it
+  given: [{put: collections/likes, body: {active: false}}]
+  when: {delete: collections/likes}
+  then:
+    reply: {error: {code: conflict, message: "Still used by alias [hearts]"}}
+    collections/likes: {active: false}
+    aliases/hearts: {collection: likes}
+
+- name: an active alias can be deleted and its collection stays
+  given:
+    - {post: collections/hearts/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone}}]}}
+  when: {delete: aliases/hearts}
+  then:
+    reply: {status: 204}
+    collections/hearts/edges/count?source=alice: {error: {code: not_found}}
+    collections/likes/edges/count?source=alice: {counts: [{count: 1}]}
+
+- name: an inactive alias closes only its own name
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone}}]}}
+    - {put: aliases/hearts, body: {active: false}}
+  when: {post: collections/hearts/edges, body: {operations: [{op: delete, edge: {version: 2, source: alice, target: phone}}]}}
+  then:
+    reply: {error: {code: conflict}}
+    collections/likes/edges/count?source=alice: {counts: [{count: 1}]}
+
+- name: a collection made active again still has its edges
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone}}]}}
+    - {put: collections/likes, body: {active: false}}
+  when: {put: collections/likes, body: {active: true}}
+  then:
+    reply: {active: true, audit: {revision: 3}}
+    collections/likes/indexes/recent/edges?source=alice: {edges: [{version: 1, target: phone}]}
+    collections/likes/edges/count?target=phone: {counts: [{count: 1}]}
+
+- name: an inactive collection refuses writes through its alias too
+  given: [{put: collections/likes, body: {active: false}}]
+  when: {post: collections/hearts/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone}}]}}
+  then:
+    reply: {error: {code: conflict}}
+    collections/hearts/edges/count?source=alice: {error: {code: conflict}}
+    aliases/hearts: {active: true}
+
+- name: an inactive queue refuses to poll and commit
+  given:
+    - {post: queues/mails/messages, body: {messages: [{key: alice, seq: 1, value: a}]}}
+    - {put: queues/mails, body: {active: false}}
+  when: {delete: "queues/mails/partitions/0/messages?until=1"}
+  then:
+    reply: {error: {code: conflict}}
+    queues/mails/partitions/0/messages: {error: {code: conflict}}
+    queues/mails: {active: false, partitions: 1}
+
+- name: a collection created again under its old name shows its old rows
+  given:
+    - {post: collections/users/vertices, body: {operations: [{op: insert, vertex: {version: 1, id: alice, properties: {age: 30}}}]}}
+    - {put: collections/users, body: {active: false}}
+    - {delete: collections/users}
+  when: {post: collections, body: {collection: users, schema: {type: vertex, id: {type: string}, properties: [{name: age, type: long}]}}}
+  then:
+    reply: {collection: users, audit: {revision: 1}}
+    collections/users/vertices?ids=alice: {vertices: [{version: 1, id: alice, properties: {age: 30}}]}
+
+- name: an index added later has only the edges written after it
+  given:
+    - {post: collections, body: {collection: wishes, schema: {type: edge, source: {type: string}, target: {type: string}, properties: [{name: price, type: long}]}}}
+    - {post: collections/wishes/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: cup, properties: {price: 10}}}, {op: insert, edge: {version: 1, source: alice, target: book, properties: {price: 20}}}]}}
+    - {put: collections/wishes, body: {schema: {type: edge, source: {type: string}, target: {type: string}, properties: [{name: price, type: long}], indexes: [{name: cheap, fields: [{name: price}]}]}}}
+  when: {post: collections/wishes/edges, body: {operations: [{op: update, edge: {version: 2, source: alice, target: book}}]}}
+  then:
+    reply: {results: [{status: updated}]}
+    collections/wishes/indexes/cheap/edges?source=alice: {edges: [{version: 2, target: book, properties: {price: 20}}]}
+    collections/wishes/edges/count?source=alice: {counts: [{count: 2}]}
+
+- name: a property taken out of the schema is no longer shown or accepted
+  given:
+    - {post: collections/users/vertices, body: {operations: [{op: insert, vertex: {version: 1, id: alice, properties: {age: 30, city: seoul}}}]}}
+    - {put: collections/users, body: {schema: {type: vertex, id: {type: string}, properties: [{name: age, type: long}]}}}
+  when: {post: collections/users/vertices, body: {operations: [{op: update, vertex: {version: 2, id: alice, properties: {city: busan}}}]}}
+  then:
+    reply: {error: {code: bad_request, message: "Unknown property 'city'"}}
+    collections/users/vertices?ids=alice: {vertices: [{version: 1, properties: {age: 30}}]}
+    collections/users: {schema: {properties: [{name: age}]}}
+
+- name: the direction of a collection cannot change
+  given: []
+  when: {put: collections/follows, body: {schema: {type: edge, direction: both, source: {type: long}, target: {type: long}}}}
+  then:
+    reply: {error: {code: bad_request, message: "The type, direction, id, source and target of a collection cannot change"}}
+    collections/follows: {schema: {direction: out, properties: [{name: close}]}, audit: {revision: 1}}
+
+- name: the type of an id cannot change
+  given: []
+  when: {put: collections/users, body: {description: People, schema: {type: vertex, id: {type: long}}}}
+  then:
+    reply: {error: {code: bad_request, message: "The type, direction, id, source and target of a collection cannot change"}}
+    collections/users: {description: "", schema: {id: {type: string}}, audit: {revision: 1}}
+
+- name: the audit is written only by the server
+  given: []
+  when: {put: collections/users, body: {audit: {revision: 9, createdAt: 1, createdBy: bob, updatedAt: 1, updatedBy: bob}}}
+  then:
+    reply: {error: {code: bad_request, message: "[audit] cannot change"}}
+    collections/users: {audit: {revision: 1, createdBy: anonymous, updatedBy: anonymous}}
+
+- name: an index on an unknown property is refused
+  given: []
+  when: {post: collections, body: {collection: wishes, schema: {type: edge, source: {type: string}, target: {type: string}, indexes: [{name: cheap, fields: [{name: price}]}]}}}
+  then:
+    reply: {error: {code: bad_request, message: "Index 'cheap' uses unknown property 'price'"}}
+    collections/wishes: {error: {code: not_found}}
+
+- name: an immutable edge has one index and one direction
+  given: []
+  when: {post: collections, body: {collection: visits, schema: {type: immutableEdge, direction: both, source: {type: string}, target: {type: string}, indexes: [{name: recent, fields: [{name: version}]}]}}}
+  then:
+    reply: {error: {code: bad_request, message: "An immutable edge has a single direction, out or in"}}
+    collections/visits: {error: {code: not_found}}
+
+- name: an async collection without a WAL refuses writes unless they ask for sync
+  given: [{put: collections/likes, body: {mode: async}}]
+  when: {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone}}]}}
+  then:
+    reply: {error: {code: bad_request, message: "Async mode needs a WAL or an async queue, and this server has none"}}
+    collections/likes: {mode: async}
+    collections/likes/edges/count?source=alice: {counts: [{count: 0}]}
+
+- name: a sync write works in an async collection
+  given: [{put: collections/likes, body: {mode: async}}]
+  when: {post: "collections/likes/edges?mode=sync", body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone}}]}}
+  then:
+    reply: {results: [{status: created}]}
+    collections/likes/edges/count?source=alice: {counts: [{count: 1}]}

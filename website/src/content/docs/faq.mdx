@@ -11,13 +11,18 @@ A database for user interactions: who did what to which target. It prepares coun
 
 ### When should I not use it?
 
-- A single database handles your workload well
+- One PostgreSQL instance is enough. Then use PostgreSQL
+- An index, a counter table, a replica or a cache fixes the slow read
 - You need general graph queries, joins or transactions
 - You need analytics. Send the [CDC](/operations/wal-cdc/) to a system made for that
 
+### When should I look at it?
+
+When a service you already run has a get, count or scan of a relation that is still the bottleneck after tuning. Try that one read, next to your database. See [For RDB Users](/for-rdb-users/).
+
 ### Is it ready for production?
 
-Actionbase has run at Kakao for years, at over a million requests per minute. v4 is a new, smaller code base on the same stored rows. The guides for running it in production are still being written, so expect some rough edges.
+Versions before v4 have run at Kakao for years. v4 is a new, smaller code base on the same stored rows, and has not been [measured](/operations/benchmarks/) yet. The guides for running it in production are still being written, so expect some rough edges.
 
 ### Where does it come from?
 
@@ -60,7 +65,7 @@ It scales out, keeps data safe, and takes large bulk loads well.
 
 ### Can I run several servers?
 
-Yes, with HBase or Redis. SlateDB and memory allow one server.
+Yes, with HBase or Redis. SlateDB and memory allow one server, and v4 has no read-only servers for SlateDB.
 
 ### What are WAL and CDC?
 
@@ -86,7 +91,11 @@ Neo4j answers general graph queries. Actionbase answers three simple questions a
 
 ### And a relational database?
 
-Keep it for your domain data and transactions. Move an interaction table to Actionbase when it gets too big to handle. See [For RDB Users](/for-rdb-users/).
+Start with one, and keep it. It has transactions, joins and constraints, and Actionbase does not. Add Actionbase for a single relation read that your database can no longer serve well. See [For RDB Users](/for-rdb-users/).
+
+### Can I go back?
+
+Yes, if your database stays the source of truth. Keep writing the relation there, and send the read back to SQL. Check first that the database can still take that load.
 
 ## Contributing
 

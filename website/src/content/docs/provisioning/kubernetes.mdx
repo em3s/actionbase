@@ -13,11 +13,11 @@ import { Aside } from '@astrojs/starlight/components';
 
 Kakao runs Actionbase on Kubernetes. A few things to know when you set it up:
 
-- **Image**: pick the one for your storage, such as `actionbase:<version>-hbase`. See [Storage Backends](/design/storage-backends/).
+- **Image**: build the one for your storage and push it to your own registry. See [Storage Backends](/design/storage-backends/).
 - **Replicas**: as many as you like with HBase or Redis. With SlateDB, run exactly one, and let the old pod stop before the new one starts (`strategy: Recreate`).
 - **Disk**: only SlateDB with a `file:///` URL needs a volume.
 - **Port**: the server listens on `8080`.
-- **Probes and metrics**: `/actuator/health/liveness`, `/actuator/health/readiness` and `/actuator/prometheus`.
-- **Network**: there is no authentication, so do not expose the service.
+- **Probes and metrics**: `/actuator/health/liveness`, `/actuator/health/readiness` and `/actuator/prometheus`. The probes do not check the storage.
+- **Network**: there is no authentication, for the API or for `/actuator`, so do not expose the service.
 
 To try Actionbase first, see [Quick Start](/quick-start/).

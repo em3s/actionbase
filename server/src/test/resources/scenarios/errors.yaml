@@ -72,3 +72,281 @@
   given: []
   when: {post: "collections/likes/edges?mode=async", body: {operations: []}}
   then: {reply: {error: {code: bad_request}}}
+
+- name: a direction that is not stored is refused instead of answered with nothing
+  given:
+    - {post: collections/follows/edges, body: {operations: [{op: insert, edge: {version: 1, source: 1, target: 10}}]}}
+  when: {get: "collections/follows/indexes/close/edges?target=10"}
+  then:
+    reply: {error: {code: bad_request, message: "'follows' does not store the in direction"}}
+    collections/follows/edges/count?target=10: {error: {code: bad_request, message: "'follows' does not store the in direction"}}
+    collections/follows/edges/count?source=1: {counts: [{node: 1, count: 1}]}
+
+- name: a null character in a key refuses the whole request
+  given: []
+  when: {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: cup}}, {op: insert, edge: {version: 1, source: alice, target: "a\0b"}}]}}
+  then:
+    reply: {error: {code: bad_request, message: "'target' must be string, got 'a\0b'"}}
+    collections/likes/edges/count?source=alice: {counts: [{count: 0}]}
+
+- name: a null character in a property refuses the whole request
+  given: []
+  when: {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: cup}}, {op: insert, edge: {version: 1, source: alice, target: phone, properties: {memo: "a\0b"}}}]}}
+  then:
+    reply: {error: {code: bad_request, message: "'memo' must be string, got 'a\0b'"}}
+    collections/likes/edges/count?source=alice: {counts: [{count: 0}]}
+
+- name: a null character inside an object is kept
+  given:
+    - {post: collections, body: {collection: notes, schema: {type: edge, source: {type: string}, target: {type: string}, properties: [{name: meta, type: object}]}}}
+  when: {post: collections/notes/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone, properties: {meta: {text: "a\0b"}}}}]}}
+  then:
+    reply: {results: [{status: created}]}
+    collections/notes/edges?source=alice&target=phone: {edges: [{properties: {meta: {text: "a\0b"}}}]}
+
+- name: nothing comes after the greatest seq
+  given:
+    - {post: queues/mails/messages, body: {messages: [{key: alice, seq: 1, value: a}, {key: alice, seq: 9223372036854775807, value: b}]}}
+  when: {get: "queues/mails/partitions/0/messages?after=9223372036854775807&until=9223372036854775807"}
+  then:
+    reply: {messages: [], next: 9223372036854775807}
+    queues/mails/partitions/0/messages?after=9223372036854775807&until=5: {messages: [], next: 9223372036854775807}
+    queues/mails/partitions/0/messages?after=9223372036854775806&until=9223372036854775807: {messages: [{value: b}], next: 9223372036854775807}
+
+- name: a version with a fraction is refused
+  given: []
+  when: {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 1.9, source: alice, target: phone}}]}}
+  then:
+    reply: {error: {code: bad_request, message: "'operations.edge.version' cannot be '1.9'"}}
+    collections/likes/edges/count?source=alice: {counts: [{count: 0}]}
+
+- name: a vertex version with a fraction is refused
+  given: []
+  when: {post: collections/users/vertices, body: {operations: [{op: insert, vertex: {version: 1.9, id: alice}}]}}
+  then:
+    reply: {error: {code: bad_request, message: "'operations.vertex.version' cannot be '1.9'"}}
+    collections/users/vertices?ids=alice: {vertices: []}
+
+- name: a seq with a fraction is refused
+  given: []
+  when: {post: queues/mails/messages, body: {messages: [{key: alice, seq: 1.9, value: a}]}}
+  then:
+    reply: {error: {code: bad_request, message: "'messages.seq' cannot be '1.9'"}}
+    queues/mails/partitions/0/messages: {messages: []}
+
+- name: a number too large for a float is refused
+  given:
+    - {post: collections, body: {collection: ratings, schema: {type: edge, source: {type: string}, target: {type: string}, properties: [{name: score, type: float}]}}}
+  when: {post: collections/ratings/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: cup, properties: {score: 1.5}}}, {op: insert, edge: {version: 1, source: alice, target: phone, properties: {score: 1.0e+40}}}]}}
+  then:
+    reply: {error: {code: bad_request, message: "'score' must be float, got '1.0E40'"}}
+    collections/ratings/edges/count?source=alice: {counts: [{count: 0}]}
+
+- name: a double that is not a number is refused
+  given:
+    - {post: collections, body: {collection: ratings, schema: {type: edge, source: {type: string}, target: {type: string}, properties: [{name: score, type: double}]}}}
+  when: {post: collections/ratings/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone, properties: {score: "NaN"}}}]}}
+  then:
+    reply: {error: {code: bad_request, message: "'score' must be double, got 'NaN'"}}
+    collections/ratings/edges/count?source=alice: {counts: [{count: 0}]}
+
+- name: a range delete with a filter is refused and deletes nothing
+  given:
+    - {post: collections/views/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone, properties: {at: 10}}}, {op: insert, edge: {version: 2, source: alice, target: cup, properties: {at: 20}}}]}}
+  when: {delete: "collections/views/indexes/at/edges?source=alice&range=at:lte:20&filter=target:eq:phone"}
+  then:
+    reply: {error: {code: bad_request, message: "A range delete does not take a filter"}}
+    collections/views/indexes/at/edges?source=alice: {edges: [{target: phone}, {target: cup}]}
+
+- name: a range delete with an empty filter is refused and deletes nothing
+  given:
+    - {post: collections/views/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone, properties: {at: 10}}}]}}
+  when: {delete: "collections/views/indexes/at/edges?source=alice&filter="}
+  then:
+    reply: {error: {code: bad_request, message: "A range delete does not take a filter"}}
+    collections/views/indexes/at/edges?source=alice: {edges: [{target: phone}]}
+
+- name: a range delete with a filter without a value is refused and deletes nothing
+  given:
+    - {post: collections/views/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone, properties: {at: 10}}}]}}
+  when: {delete: "collections/views/indexes/at/edges?source=alice&filter"}
+  then:
+    reply: {error: {code: bad_request, message: "A range delete does not take a filter"}}
+    collections/views/indexes/at/edges?source=alice: {edges: [{target: phone}]}
+
+- name: a range delete with filters is refused and deletes nothing
+  given:
+    - {post: collections/views/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone, properties: {at: 10}}}]}}
+  when: {delete: "collections/views/indexes/at/edges?source=alice&filters=target:eq:phone"}
+  then:
+    reply: {error: {code: bad_request, message: "A range delete does not take 'filters'"}}
+    collections/views/indexes/at/edges?source=alice: {edges: [{target: phone}]}
+
+- name: a range delete with ranges is refused and deletes nothing
+  given:
+    - {post: collections/views/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone, properties: {at: 10}}}]}}
+  when: {delete: "collections/views/indexes/at/edges?source=alice&ranges=at:lte:10"}
+  then:
+    reply: {error: {code: bad_request, message: "A range delete does not take 'ranges'"}}
+    collections/views/indexes/at/edges?source=alice: {edges: [{target: phone}]}
+
+- name: a range delete with a cursor is refused and deletes nothing
+  given:
+    - {post: collections/views/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone, properties: {at: 10}}}]}}
+  when: {delete: "collections/views/indexes/at/edges?source=alice&cursor=abc"}
+  then:
+    reply: {error: {code: bad_request, message: "A range delete does not take 'cursor'"}}
+    collections/views/indexes/at/edges?source=alice: {edges: [{target: phone}]}
+
+- name: a range delete with an unknown parameter next to known ones is refused and deletes nothing
+  given:
+    - {post: collections/views/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone, properties: {at: 10}}}]}}
+  when: {delete: "collections/views/indexes/at/edges?source=alice&range=at:lte:20&limit=1&dryRun=true"}
+  then:
+    reply: {error: {code: bad_request, message: "A range delete does not take 'dryRun'"}}
+    collections/views/indexes/at/edges?source=alice: {edges: [{target: phone}]}
+
+- name: an unknown field is refused, so a typo does not pass
+  given: []
+  when: {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone, propertes: {price: 10}}}]}}
+  then:
+    reply: {error: {code: bad_request, message: "Unknown field 'propertes'"}}
+    collections/likes/edges?source=alice&target=phone: {edges: []}
+
+- name: a number too large for its type is refused
+  given:
+    - {post: collections, body: {collection: ratings, schema: {type: edge, source: {type: string}, target: {type: string}, properties: [{name: stars, type: byte}]}}}
+    - {post: collections/ratings/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone, properties: {stars: 127}}}]}}
+  when: {post: collections/ratings/edges, body: {operations: [{op: update, edge: {version: 2, source: alice, target: phone, properties: {stars: 128}}}]}}
+  then:
+    reply: {error: {code: bad_request, message: "'stars' must be byte, got '128'"}}
+    collections/ratings/edges?source=alice&target=phone: {edges: [{version: 1, properties: {stars: 127}}]}
+
+- name: a boolean must be true or false
+  given: []
+  when: {post: collections/follows/edges, body: {operations: [{op: insert, edge: {version: 1, source: 1, target: 10, properties: {close: "yes"}}}]}}
+  then:
+    reply: {error: {code: bad_request, message: "'close' must be boolean, got 'yes'"}}
+    collections/follows/edges/count?source=1: {counts: [{count: 0}]}
+
+- name: a source must have the type of the schema, in a write and in a query
+  given: []
+  when: {post: collections/follows/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: 10}}]}}
+  then:
+    reply: {error: {code: bad_request, message: "'source' must be long, got 'alice'"}}
+    collections/follows/edges/count?source=alice: {error: {code: bad_request, message: "'source' must be long, got 'alice'"}}
+
+- name: a required property cannot be cleared by an update
+  given:
+    - {post: collections, body: {collection: rents, schema: {type: edge, source: {type: string}, target: {type: string}, properties: [{name: due, type: long, nullable: false}, {name: memo, type: string}]}}}
+    - {post: collections/rents/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: book, properties: {due: 7}}}]}}
+  when: {post: collections/rents/edges, body: {operations: [{op: update, edge: {version: 2, source: alice, target: book, properties: {memo: late}}}, {op: update, edge: {version: 3, source: alice, target: book, properties: {due: null}}}]}}
+  then:
+    reply: {error: {code: bad_request, message: "Property 'due' cannot be null"}}
+    collections/rents/edges?source=alice&target=book: {edges: [{version: 1, properties: {due: 7, memo: null}}]}
+
+- name: an immutable edge cannot be updated
+  given:
+    - {post: collections/views/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone, properties: {at: 10}}}]}}
+  when: {post: collections/views/edges, body: {operations: [{op: update, edge: {version: 2, source: alice, target: phone, properties: {at: 20}}}]}}
+  then:
+    reply: {error: {code: bad_request, message: An immutable edge cannot be updated}}
+    collections/views/indexes/at/edges?source=alice: {edges: [{version: 1, properties: {at: 10}}]}
+
+- name: an immutable edge is not deleted without its index value
+  given:
+    - {post: collections/views/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone, properties: {at: 10}}}]}}
+  when: {post: collections/views/edges, body: {operations: [{op: delete, edge: {version: 2, source: alice, target: phone}}]}}
+  then:
+    reply: {error: {code: bad_request, message: "Deleting an immutable edge needs its index property 'at'"}}
+    collections/views/indexes/at/edges?source=alice: {edges: [{target: phone}]}
+
+- name: immutable edges can only be scanned
+  given:
+    - {post: collections/views/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone, properties: {at: 10}}}]}}
+  when: {get: "collections/views/edges/count?source=alice"}
+  then:
+    reply: {error: {code: bad_request, message: Immutable edges are not counted}}
+    collections/views/edges?source=alice&target=phone: {error: {code: bad_request, message: Only edges can be read by source and target}}
+
+- name: only immutable edges can be deleted by range
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone}}]}}
+  when: {delete: "collections/likes/indexes/recent/edges?source=alice"}
+  then:
+    reply: {error: {code: bad_request, message: Only immutable edges can be deleted by range}}
+    collections/likes/edges/count?source=alice: {counts: [{count: 1}]}
+
+- name: edges and vertices do not mix in one collection
+  given: []
+  when: {post: collections/likes/edges, body: {operations: [{op: insert, vertex: {version: 1, id: alice}}]}}
+  then:
+    reply: {error: {code: bad_request, message: "This collection stores edges, but the operation has no 'edge'"}}
+    collections/users/edges?source=alice&target=phone: {error: {code: bad_request}}
+    collections/likes/vertices?ids=alice: {error: {code: bad_request, message: "'likes' does not store vertices"}}
+
+- name: a multi edge needs both ends when it is inserted
+  given: []
+  when: {post: collections/orders/edges, body: {operations: [{op: insert, edge: {version: 1, id: 1, source: alice}}]}}
+  then:
+    reply: {error: {code: bad_request}}
+    collections/orders/edges?ids=1: {edges: []}
+    collections/orders/edges/count?source=alice: {counts: [{count: 0}]}
+
+- name: a scan starts from exactly one side
+  given: []
+  when: {get: "collections/likes/indexes/recent/edges?source=alice&target=phone"}
+  then:
+    reply: {error: {code: bad_request, message: Give either source or target}}
+    collections/likes/indexes/recent/edges: {error: {code: bad_request, message: Give either source or target}}
+    collections/likes/edges/count: {error: {code: bad_request, message: Give either source or target}}
+
+- name: a page holds 1 to 1000 edges
+  given: []
+  when: {get: "collections/likes/indexes/recent/edges?source=alice&limit=0"}
+  then:
+    reply: {error: {code: bad_request, message: "limit must be in 1..1000, got 0"}}
+    collections/likes/indexes/recent/edges?source=alice&limit=1001: {error: {code: bad_request, message: "limit must be in 1..1000, got 1001"}}
+    collections/likes/indexes/recent/edges?source=alice&limit=1000: {edges: [], nextCursor: null}
+
+- name: a condition that cannot be read is refused
+  given: []
+  when: {get: "collections/likes/indexes/cheap/edges?source=alice&range=price:10"}
+  then:
+    reply: {error: {code: bad_request, message: "A condition looks like field:op:value, got 'price:10'"}}
+    collections/likes/indexes/cheap/edges?source=alice&range=price:like:10: {error: {code: bad_request, message: "Unknown operator 'like'"}}
+    collections/likes/indexes/cheap/edges?source=alice&range=price:bt:10: {error: {code: bad_request, message: "bt needs two values, got '10'"}}
+    collections/likes/indexes/cheap/edges?source=alice&filter=color:eq:red: {error: {code: bad_request, message: "Unknown property 'color'"}}
+
+- name: a range takes one stretch of the index
+  given: []
+  when: {get: "collections/likes/indexes/cheap/edges?source=alice&range=price:in:10,20"}
+  then:
+    reply: {error: {code: bad_request, message: A range cannot use in; use filter instead}}
+    collections/follows/indexes/close/edges?source=1&range=close:gte:false;version:eq:1: {error: {code: bad_request, message: Only the last field of a range can use an operator other than eq}}
+
+- name: a broken cursor is refused
+  given: []
+  when: {get: "collections/likes/indexes/recent/edges?source=alice&cursor=!!"}
+  then: {reply: {error: {code: bad_request, message: "Malformed cursor '!!'"}}}
+
+- name: a missing index is a 404
+  given: []
+  when: {get: "collections/likes/indexes/nope/edges?source=alice"}
+  then: {reply: {error: {code: not_found, message: "Index 'nope' does not exist"}}}
+
+- name: a partition outside the queue is refused by poll and commit
+  given:
+    - {post: queues/mails/messages, body: {messages: [{key: alice, seq: 1, value: a}]}}
+  when: {delete: "queues/mails/partitions/1/messages?until=9"}
+  then:
+    reply: {error: {code: bad_request, message: "partition must be in 0..0, got 1"}}
+    queues/mails/partitions/-1/messages: {error: {code: bad_request, message: "partition must be in 0..0, got -1"}}
+    queues/mails/partitions/0/messages: {messages: [{seq: 1}]}
+
+- name: one message without a seq refuses the whole batch
+  given: []
+  when: {post: queues/mails/messages, body: {messages: [{key: alice, seq: 1, value: a}, {key: alice, value: b}]}}
+  then:
+    reply: {error: {code: bad_request, message: "'messages.seq' is missing or has the wrong shape"}}
+    queues/mails/partitions/0/messages: {messages: [], next: null}

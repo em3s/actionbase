@@ -1,0 +1,126 @@
+---
+title: PostgreSQL or Actionbase for Bulk Loads
+description: Decide by your reload window, then reload relations without stopping the service
+sidebar:
+  order: 4
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+If one PostgreSQL server does the job, PostgreSQL is the right answer. This guide helps you see when it no longer does.
+
+Requests per second are only half of the question. The other half is the **reload window**: must you load all relations again, within a fixed time, while users keep reading and writing?
+
+<Aside type="caution" title="What v4 does not have">
+  Actionbase v4 has no bulk loader and no job that builds HFiles. It does not replay changes or
+  switch collections for you. You run those steps yourself, and loads go through the [Mutation
+  API](/api-references/mutation/).
+</Aside>
+
+## Decide
+
+| Your case                                                | Choose                                    |
+| -------------------------------------------------------- | ----------------------------------------- |
+| Reloads are rare, or can run in a quiet hour             | PostgreSQL                                |
+| Reloads fit the window and queries stay fast             | PostgreSQL                                |
+| Reloads miss the window, but you have not tuned them yet | PostgreSQL. Do the next section first     |
+| Tuned reloads still miss it, or slow down live queries   | Test Actionbase on HBase with a full copy |
+
+## Try PostgreSQL first
+
+1. `COPY` into a staging table, not the live one.
+2. Build indexes after the load, then run `ANALYZE`.
+3. Apply the changes made since the copy, check the result, and swap the tables in a short transaction.
+
+PostgreSQL has more tips in [Populating a Database](https://www.postgresql.org/docs/current/populate.html). Then run a full reload under live traffic and measure:
+
+- the time of each step: copy, index build, catch-up and swap
+- disk throughput, WAL volume and checkpoints
+- replica lag
+- p99 latency of live queries
+
+The slowest step tells you what to fix. A larger disk or fewer indexes may be enough.
+
+## Know your rate
+
+Loading 10 million edges in one hour takes about 2,800 edges per second, on top of live traffic. In Actionbase, each new `edge` with one index and direction `both` writes five rows: one state, two index rows and two counts. Each write also takes a lock and reads the state first. Measure this on your own cluster before you promise a window.
+
+## Reload beside the live collection
+
+Here the source database holds the truth, and its change log feeds Actionbase. The app reads the alias `likes`, which points to `likes_v1`.
+
+### 1. Create a new collection
+
+Create `likes_v2` with its own `storage`, such as `shop.likes_v2`, so its rows stay apart. Use a new name for every attempt. Deleting a collection removes its definition, not its rows, so a reused name can bring old edges back.
+
+### 2. Keep the changes, then take the snapshot
+
+Note a position in the source's change log **before** the snapshot starts. Keep the log from there until you no longer need to roll back. Overlap is fine, but a gap loses changes.
+
+Each relation needs a `version` that goes up with every change, deletes included. The snapshot and the log must use the same one. Never use the load time, or an old row can beat a newer change.
+
+### 3. Load and catch up
+
+Write the snapshot to `likes_v2` by name, not through the alias. Send the changes to both collections. Say the snapshot has three likes, and two changes came during the load:
+
+| From     | Operation                | Version |
+| -------- | ------------------------ | ------- |
+| Snapshot | insert alice → phone     | 100     |
+| Snapshot | insert alice → book      | 110     |
+| Snapshot | insert bob → phone       | 120     |
+| Log      | **delete** alice → book  | 210     |
+| Log      | **insert** carol → phone | 220     |
+
+The [largest version wins](/design/mutation/#versions-decide), so the result is the same even if the changes arrive first. Check `status` in every result, and send an `error` again with the same `version`.
+
+### 4. Verify
+
+```bash
+curl 'http://localhost:8080/v4/databases/shop/collections/likes_v2/edges/count?target=phone,book'
+```
+
+This must say 3 for the phone and 0 for the book. Compare with the source **at the same log position**:
+
+- **Edges**: every key and property for a small set, a large sample otherwise. Include deleted ones.
+- **Counts**: from both sides, with your busiest nodes.
+- **Indexes**: the first pages and the order of a scan.
+
+Do not switch while there are errors, unexplained differences or a growing lag.
+
+### 5. Switch
+
+```bash
+curl -X PUT --json '{"collection": "likes_v2"}' \
+  http://localhost:8080/v4/databases/shop/aliases/likes
+```
+
+The server that takes this request switches at once. Others follow within `actionbase.refresh-every` (1 minute), so for a while both collections are read. That is why both must get the changes. A scan that is halfway through its pages can miss or repeat edges, so start it again from the first page.
+
+### 6. Keep a way back
+
+To roll back, point the alias at `likes_v1` again. This is safe only while `likes_v1` still gets every change. Once you stop feeding it, that way back is gone. So watch errors, latency and counts for a time you chose beforehand, and only then retire it.
+
+<Aside title="If the app writes to Actionbase directly">
+  The alias then moves writes too, and the [WAL](/operations/wal-cdc/) is your change log. Copy
+  writes from `likes_v1` to `likes_v2` before the switch, both ways while servers catch up, and back
+  to `likes_v1` after it. Give your copies their own `X-Actor-ID` and skip them, or they go around
+  in a loop. Practice the rollback before you rely on it.
+</Aside>
+
+## On AWS
+
+These are options to test, not recommendations.
+
+| Option             | What it offers                                                                                                                                                                                 | What is missing                                                                                                   |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| PostgreSQL         | The same steps as above                                                                                                                                                                        | Nothing, if it fits your window                                                                                   |
+| EMR HBase on S3    | [Store files and table metadata live in S3](https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-hbase-s3.html). Apart from read replicas, only one active cluster may use a root directory | We have not tested v4 on it. The write-ahead log stays in HDFS, so test recovery as well as load time and latency |
+| DynamoDB S3 import | [Loads S3 files without using write capacity](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/S3DataImport.HowItWorks.html), but only into a **new** table                    | v4 has no DynamoDB storage. You would build counts, catch-up and the switch in your app                           |
+
+HBase itself can [bulk load HFiles](https://hbase.apache.org/docs/architecture/bulk-loading/), and this is why it suits large reloads. But v4 has no tool to make them. Do not load your own HFiles into a live collection: they would skip the locks, version checks, counts and logs that Actionbase applies to each write.
+
+## Next steps
+
+- [Storage Backends](/design/storage-backends/): what each storage can do
+- [WAL and CDC](/operations/wal-cdc/): the logs and how to replay them
+- [For RDB Users](/for-rdb-users/): map a table to a collection
