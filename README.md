@@ -27,9 +27,9 @@ PostgreSQL is the default. Look at Actionbase when a service you already run has
 
 Likes and follows look simple. At scale, teams keep rebuilding the same counters, caches and indexes for them. Actionbase does it once, for one shape: **who** did **what** to which **target**.
 
-Versions before v4 have run in production at Kakao for years, on HBase. Their [numbers](https://em3s.github.io/actionbase/operations/benchmarks/) are not v4 numbers: v4 has not been measured yet.
+Versions before v4 have run in production at Kakao for years, on HBase. See the [earlier benchmarks](https://em3s.github.io/actionbase/operations/benchmarks/) and the [local v4 experiments](https://github.com/em3s/actionbase/issues/1#issuecomment-7996199446) for the workloads each version ran.
 
-v4 is a smaller rewrite. It keeps the stored rows, and needs one storage and nothing else.
+[We rewrote Actionbase for v4](https://em3s.github.io/actionbase/stories/engineering/lighter-with-agents/) to keep the stored rows and run on one storage backend. We also wanted the rules to be easy to study. Even if you stay on PostgreSQL, [give your agent a scenario](https://em3s.github.io/actionbase/llms-txt/#learn-from-actionbase) to test against your own code.
 
 ## Quick start
 

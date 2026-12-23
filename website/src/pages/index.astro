@@ -295,15 +295,16 @@ const highlight = (code: string) =>
           </p>
         </div>
       </section>
-      <section class="cta">
+      <section class="cta" id="learn">
         <div class="cta-inner">
-          <h2>Start building</h2>
+          <h2>Use Actionbase. Or learn from it.</h2>
           <p>
-            Read how it works, or run a small app on it.
+            We <a href={`${base}stories/engineering/lighter-with-agents/`}>rewrote Actionbase</a> to make v4 small enough for a coding agent to read in full.
+            Staying on PostgreSQL? Ask your agent to check that <a href={`${base}api-references/scenarios/#an-old-like-sent-again-does-not-undo-an-unlike`}>retrying an old like can’t undo a newer unlike</a>.
           </p>
           <div class="cta-row cta-center">
             <a class="btn btn-primary" href={`${base}quick-start/`}>Quick Start</a>
-            <a class="btn btn-outline" href={`${base}introduction/`}>Explore docs</a>
+            <a class="btn btn-outline" href={`${base}llms-txt/#learn-from-actionbase`}>Get the agent prompt</a>
           </div>
         </div>
       </section>

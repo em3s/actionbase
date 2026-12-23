@@ -14,6 +14,8 @@ v3 needed HBase, MySQL and Kafka before it could store one like. Its API was a l
 
 We could have cleaned it up piece by piece. But the hard part was never typing the code. It was knowing which parts mattered.
 
+We also wanted people and their coding agents to be able to follow a rule from a test to the code that enforces it, even if they never run Actionbase. That was one reason we kept v4 small.
+
 ## One thing could not change
 
 Services have years of rows in HBase. Nobody can move them all or write them again. So we fixed one rule before any code was written:
@@ -69,3 +71,9 @@ Lines are counted in the server modules, with their storage and log modules, and
 - One firm rule is worth more than many guidelines. An agent can check bytes. It cannot check "keep it compatible".
 - Give agents something real to be wrong against: old data, runnable documents, a server killed in the middle of a write.
 - Small code is also for agents. When the whole server fits in one reading, the next change is easier for everyone.
+
+## Take a test with you
+
+Alice likes a phone at version 100 and unlikes it at 200. A retry delivers the first like again. [Our test](/api-references/scenarios/#an-old-like-sent-again-does-not-undo-an-unlike) checks that the like stays out of both the lookup and the recent list, and that Alice’s count stays at zero.
+
+[State.kt](https://github.com/em3s/actionbase/blob/v4/codec/src/main/kotlin/com/kakao/actionbase/codec/State.kt#L8-L38) remembers the deletion version. If your PostgreSQL handler simply runs `DELETE`, a retried `INSERT` can bring the like back. [Ask your agent](/llms-txt/#learn-from-actionbase) to run that sequence against your schema. If you keep a separate counter, [check it against the underlying records](/stories/how-we-survived/hbase-consistency/#how-it-works) after a failure, too.

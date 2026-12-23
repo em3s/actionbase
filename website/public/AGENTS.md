@@ -2,7 +2,25 @@
 
 Actionbase is a database for relations: **who did what to which target**, such as likes, follows and orders. It updates counts and sorted indexes on each write, so an app can look them up. You call it over HTTP with JSON.
 
-This page is enough to decide, model the data and call the API. Our tests run its `curl` examples.
+## Learn from Actionbase
+
+You can use the rules and tests in your own database without installing Actionbase. Pick a behavior your app needs and turn it into a test before writing code.
+
+For example, can a delayed like undo an unlike? Start each test with no likes. Apply these events for Alice and one product in arrival order. The numbers are versions. The results below are what v4 returns.
+
+| Events                                          | Does Alice like it? | Count |
+| ----------------------------------------------- | ------------------- | ----- |
+| Like 100, retry like 100                        | Yes                 | 1     |
+| Like 100, unlike 200, retry like 100            | No                  | 0     |
+| Like 100, unlike 200, unlike 400, late like 300 | No                  | 0     |
+| Like 100, unlike 100                            | No                  | 0     |
+| Unlike 100, like 100                            | Yes                 | 1     |
+
+In the third test, the second unlike leaves the count at zero, but forgetting version 400 would let the old like return. In PostgreSQL, one option is to keep an inactive row with its version and count only active rows. If you store a separate count, update it in the same transaction only when the active flag changes.
+
+Trace [duplicate likes](https://em3s.github.io/actionbase/api-references/scenarios/#the-same-like-sent-twice-counts-once), [retries after deletion](https://em3s.github.io/actionbase/api-references/scenarios/#an-old-like-sent-again-does-not-undo-an-unlike) and [late likes](https://em3s.github.io/actionbase/api-references/scenarios/#a-second-unlike-is-idle-but-still-holds-back-older-likes) to [State.next](https://github.com/em3s/actionbase/blob/v4/codec/src/main/kotlin/com/kakao/actionbase/codec/State.kt#L17-L38). If a like and an unlike share a version, [the last to arrive wins](https://em3s.github.io/actionbase/api-references/scenarios/#of-a-like-and-an-unlike-with-the-same-version-the-last-to-arrive-wins) in v4. You can choose a different tie policy. State it and test both arrival orders.
+
+See [how real rows and tests guided the v4 rewrite](https://em3s.github.io/actionbase/stories/engineering/lighter-with-agents/) and [how production data was checked](https://em3s.github.io/actionbase/stories/how-we-survived/). For the HTTP API, continue below. Our tests run the `curl` examples.
 
 ## 1. Start with PostgreSQL
 
