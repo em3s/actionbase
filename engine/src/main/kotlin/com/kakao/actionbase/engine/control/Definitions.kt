@@ -106,7 +106,9 @@ class Definitions(
         val node = json.valueToTree<ObjectNode>(old)
         val changed = patch.propertyNames().filter { it in FIXED && patch[it] != node[it] }
         require(changed.isEmpty()) { "$changed cannot change" }
-        return json.treeToValue(node.setAll(patch) as JsonNode, type)
+        val new = json.treeToValue(node.setAll(patch) as JsonNode, type)
+        require(new.name == old.name) { "The name '${old.name}' cannot change" }
+        return new
     }
 
     private fun checkNew(definition: Definition) {

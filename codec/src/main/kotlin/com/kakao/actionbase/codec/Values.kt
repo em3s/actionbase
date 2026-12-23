@@ -114,11 +114,13 @@ private fun fixed(
     bits: Long,
 ): ByteArray = ByteArray(size + 1) { if (it == 0) header.toByte() else (bits ushr 8 * (size - it)).toByte() }
 
+internal fun checkText(text: String) = require('\u0000' !in text) { "Text must not contain the null character" }
+
 private fun text(
     header: Int,
     text: String,
 ): ByteArray {
-    require('\u0000' !in text) { "Text must not contain the null character" }
+    checkText(text)
     return byteArrayOf(header.toByte()) + text.toByteArray() + 0
 }
 

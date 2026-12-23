@@ -25,8 +25,16 @@ tasks.test {
     val scenarios = layout.buildDirectory.file("scenarios.md")
     outputs.file(scenarios)
     doFirst { scenarios.get().asFile.delete() }
-    inputs.dir("$rootDir/website/src/content/docs")
+    inputs.files(fileTree("$rootDir/website/src/content/docs") { exclude("api-references/scenarios.md") })
     systemProperty("storage", providers.gradleProperty("storage").getOrElse("memory"))
     inputs.file("$rootDir/website/public/AGENTS.md")
     systemProperties(providers.systemPropertiesPrefixedBy("actionbase.").get())
+}
+
+tasks.register<Exec>("syncScenarios") {
+    group = "documentation"
+    description = "Runs the server tests and copies their scenarios into the website."
+    dependsOn(tasks.test)
+    workingDir("$rootDir/website")
+    commandLine("node", "scripts/sync-scenarios.mjs")
 }

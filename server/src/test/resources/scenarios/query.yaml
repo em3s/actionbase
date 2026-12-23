@@ -132,3 +132,148 @@
     collections/follows/indexes/close/edges?source=1&range=close:eq:true: {edges: [{target: 10}, {target: 40}, {target: 20}]}
     collections/follows/indexes/close/edges?source=1&range=close:eq:false: {edges: [{target: 30}]}
     collections/follows/indexes/close/edges?source=1&range=close:eq:true;version:lt:5: {edges: [{target: 40}, {target: 20}]}
+
+- name: a cursor still works when its edge is gone and a newer one was added
+  given:
+    - post: collections/likes/edges
+      body:
+        operations:
+          - {op: insert, edge: {version: 1, source: alice, target: book}}
+          - {op: insert, edge: {version: 2, source: alice, target: cup}}
+          - {op: insert, edge: {version: 3, source: alice, target: phone}}
+    - {post: collections/likes/edges, body: {operations: [{op: delete, edge: {version: 4, source: alice, target: cup}}, {op: insert, edge: {version: 5, source: alice, target: gum}}]}}
+  when: {get: "collections/likes/indexes/recent/edges?source=alice&limit=2&cursor=03_________9NGN1cAA"}
+  then:
+    reply: {edges: [{target: book}], nextCursor: null}
+    collections/likes/indexes/recent/edges?source=alice: {edges: [{target: gum}, {target: phone}, {target: book}]}
+
+- name: a page that is exactly full is the last one
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: book}}, {op: insert, edge: {version: 2, source: alice, target: cup}}]}}
+  when: {get: "collections/likes/indexes/recent/edges?source=alice&limit=2"}
+  then:
+    reply: {edges: [{target: cup}, {target: book}], nextCursor: null}
+
+- name: an edge without the indexed value comes first in ascending and last in descending order
+  given:
+    - {post: collections, body: {collection: wishes, schema: {type: edge, source: {type: string}, target: {type: string}, properties: [{name: price, type: long}], indexes: [{name: up, fields: [{name: price}]}, {name: down, fields: [{name: price, order: desc}]}]}}}
+    - {post: collections/wishes/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: cup, properties: {price: -5}}}, {op: insert, edge: {version: 1, source: alice, target: gum}}, {op: insert, edge: {version: 1, source: alice, target: phone, properties: {price: 7}}}]}}
+  when: {get: "collections/wishes/indexes/up/edges?source=alice"}
+  then:
+    reply: {edges: [{target: gum}, {target: cup}, {target: phone}]}
+    collections/wishes/indexes/down/edges?source=alice: {edges: [{target: phone}, {target: cup}, {target: gum}]}
+    collections/wishes/indexes/down/edges?source=alice&range=price:lt:7: {edges: [{target: cup}]}
+
+- name: numbers below zero and fractions keep their order in an index
+  given:
+    - {post: collections, body: {collection: ratings, schema: {type: edge, source: {type: string}, target: {type: string}, properties: [{name: score, type: double}], indexes: [{name: score, fields: [{name: score}]}]}}}
+    - post: collections/ratings/edges
+      body:
+        operations:
+          - {op: insert, edge: {version: 1, source: alice, target: phone, properties: {score: 10.5}}}
+          - {op: insert, edge: {version: 1, source: alice, target: cup, properties: {score: -0.5}}}
+          - {op: insert, edge: {version: 1, source: alice, target: book, properties: {score: -2.5}}}
+          - {op: insert, edge: {version: 1, source: alice, target: gum, properties: {score: 0.25}}}
+  when: {get: "collections/ratings/indexes/score/edges?source=alice"}
+  then:
+    reply: {edges: [{target: book, properties: {score: -2.5}}, {target: cup, properties: {score: -0.5}}, {target: gum, properties: {score: 0.25}}, {target: phone, properties: {score: 10.5}}]}
+    collections/ratings/indexes/score/edges?source=alice&range=score:bt:-0.5,0.25: {edges: [{target: cup}, {target: gum}]}
+
+- name: a string range matches the whole value, not its beginning
+  given:
+    - {post: collections, body: {collection: tags, schema: {type: edge, source: {type: string}, target: {type: string}, properties: [{name: label, type: string}], indexes: [{name: label, fields: [{name: label}]}]}}}
+    - post: collections/tags/edges
+      body:
+        operations:
+          - {op: insert, edge: {version: 1, source: alice, target: phone, properties: {label: red}}}
+          - {op: insert, edge: {version: 1, source: alice, target: cup, properties: {label: "red:dark"}}}
+          - {op: insert, edge: {version: 1, source: alice, target: book, properties: {label: redder}}}
+          - {op: insert, edge: {version: 1, source: alice, target: gum, properties: {label: ""}}}
+  when: {get: "collections/tags/indexes/label/edges?source=alice&range=label:eq:red"}
+  then:
+    reply: {edges: [{target: phone}]}
+    collections/tags/indexes/label/edges?source=alice&range=label:eq:red:dark: {edges: [{target: cup, properties: {label: "red:dark"}}]}
+    collections/tags/indexes/label/edges?source=alice&range=label:gt:red: {edges: [{target: cup}, {target: book}]}
+    "collections/tags/indexes/label/edges?source=alice&range=label:eq:": {edges: [{target: gum, properties: {label: ""}}]}
+
+- name: a scan of one node never shows a node with a longer name
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 1, source: al, target: cup}}, {op: insert, edge: {version: 1, source: alice, target: phone}}, {op: insert, edge: {version: 1, source: 하늘, target: 책}}]}}
+  when: {get: "collections/likes/indexes/recent/edges?source=al"}
+  then:
+    reply: {edges: [{source: al, target: cup}]}
+    collections/likes/indexes/recent/edges?target=책: {edges: [{source: 하늘, target: 책}]}
+    collections/likes/edges/count?source=al,하늘: {counts: [{node: al, count: 1}, {node: 하늘, count: 1}]}
+
+- name: every condition of a filter must hold
+  given:
+    - post: collections/likes/edges
+      body:
+        operations:
+          - {op: insert, edge: {version: 1, source: alice, target: gum}}
+          - {op: insert, edge: {version: 2, source: alice, target: book, properties: {price: 10, memo: gift}}}
+          - {op: insert, edge: {version: 3, source: alice, target: cup, properties: {price: 20, memo: gift}}}
+          - {op: insert, edge: {version: 4, source: alice, target: phone, properties: {price: 20}}}
+  when: {get: "collections/likes/indexes/recent/edges?source=alice&filter=price:bt:10,20;memo:eq:gift;version:gt:2"}
+  then:
+    reply: {edges: [{target: cup}]}
+    collections/likes/indexes/recent/edges?source=alice&filter=target:in:gum,phone: {edges: [{target: phone}, {target: gum}]}
+    collections/likes/indexes/recent/edges?source=alice&range=version:gte:2&filter=price:lt:20: {edges: [{target: book}]}
+
+- name: a missing property never matches a filter
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: gum}}, {op: insert, edge: {version: 2, source: alice, target: cup, properties: {price: -1}}}]}}
+  when: {get: "collections/likes/edges?source=alice&target=gum,cup&filter=price:lt:0"}
+  then:
+    reply: {edges: [{target: cup}]}
+    collections/likes/edges?source=alice&target=gum,cup&filter=price:gte:0: {edges: []}
+
+- name: a key asked for twice is answered once
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone}}]}}
+  when: {get: "collections/likes/edges?source=alice,alice&target=phone,phone"}
+  then:
+    reply: {edges: [{source: alice, target: phone}]}
+    collections/likes/edges/count?source=bob,alice,bob: {counts: [{node: bob, count: 0}, {node: alice, count: 1}]}
+
+- name: a range with its bounds swapped finds nothing
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 2, source: alice, target: phone, properties: {price: 20}}}]}}
+  when: {get: "collections/likes/indexes/cheap/edges?source=alice&range=price:bt:30,10"}
+  then:
+    reply: {edges: [], nextCursor: null}
+    collections/likes/indexes/recent/edges?source=alice&range=version:bt:3,1: {edges: [], nextCursor: null}
+    collections/likes/indexes/recent/edges?source=alice&range=version:bt:2,2: {edges: [{target: phone}]}
+
+- name: the smallest and the largest version stay in order and in range
+  given:
+    - post: collections/likes/edges
+      body:
+        operations:
+          - {op: insert, edge: {version: 0, source: alice, target: cup}}
+          - {op: insert, edge: {version: 9223372036854775807, source: alice, target: phone}}
+          - {op: insert, edge: {version: -9223372036854775808, source: alice, target: book}}
+  when: {get: "collections/likes/indexes/recent/edges?source=alice"}
+  then:
+    reply: {edges: [{version: 9223372036854775807, target: phone}, {version: 0, target: cup}, {version: -9223372036854775808, target: book}]}
+    collections/likes/indexes/recent/edges?source=alice&range=version:gt:9223372036854775807: {edges: []}
+    collections/likes/indexes/recent/edges?source=alice&range=version:gte:9223372036854775807: {edges: [{target: phone}]}
+    collections/likes/indexes/recent/edges?source=alice&range=version:lte:-9223372036854775808: {edges: [{target: book}]}
+
+- name: an edge to itself is found from both sides
+  given:
+    - {post: collections/likes/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: alice}}]}}
+  when: {get: "collections/likes/indexes/recent/edges?source=alice"}
+  then:
+    reply: {edges: [{source: alice, target: alice}]}
+    collections/likes/indexes/recent/edges?target=alice: {edges: [{source: alice, target: alice}]}
+    collections/likes/edges/count?source=alice: {counts: [{count: 1}]}
+    collections/likes/edges/count?target=alice: {counts: [{count: 1}]}
+
+- name: an object property comes back as the JSON it was
+  given:
+    - {post: collections, body: {collection: notes, schema: {type: edge, source: {type: string}, target: {type: string}, properties: [{name: detail, type: object}]}}}
+    - {post: collections/notes/edges, body: {operations: [{op: insert, edge: {version: 1, source: alice, target: phone, properties: {detail: {color: red, sizes: [1, 2.5], box: null}}}}, {op: insert, edge: {version: 1, source: alice, target: cup, properties: {detail: [plain, true]}}}]}}
+  when: {get: "collections/notes/edges?source=alice&target=phone,cup"}
+  then:
+    reply: {edges: [{target: phone, properties: {detail: {color: red, sizes: [1, 2.5], box: null}}}, {target: cup, properties: {detail: [plain, true]}}]}

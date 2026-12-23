@@ -1,6 +1,8 @@
 package com.kakao.actionbase.server
 
+import com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION
 import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.json.JsonMapper
 import com.kakao.actionbase.test.ObjectSource
 import com.kakao.actionbase.test.ObjectSourceParameterizedTest
 import com.kakao.actionbase.test.yaml
@@ -91,7 +93,7 @@ class ScenarioTest(
         action: Call,
         then: Map<String, JsonNode>,
     ) {
-        send(Call(post = "", body = yaml.readTree("{database: $database}")))
+        send(Call(post = "", body = yaml.readTree("{database: $database}"))).shouldSucceed()
         definitions.values.forEach { send(it).shouldSucceed() }
         given.forEach { send(it).shouldSucceed() }
         val reply = "# when\n${check(action, then.getValue("reply"))}"
@@ -106,11 +108,12 @@ class ScenarioTest(
         expected: JsonNode,
     ): String {
         val reply = send(call)
-        reply.shouldContain(expected)
-        return "${call.request}\n${reply.joinToString(" ")}"
+        assertEquals(expected.has("error"), reply.status >= 400, reply.toString())
+        assertEquals(expected.toPrettyString(), reply.content.only(expected).toPrettyString())
+        return "${call.request}\n$reply"
     }
 
-    private fun send(call: Call): JsonNode =
+    private fun send(call: Call): Reply =
         call.method.let { (method, path) ->
             client
                 .method(method)
@@ -120,17 +123,19 @@ class ScenarioTest(
                 .exchange()
                 .expectBody()
                 .returnResult()
-                .let { reply ->
-                    yaml.createObjectNode().put("status", reply.status.value()).also { node ->
-                        reply.responseBody?.takeIf { it.isNotEmpty() }?.let { node.set<JsonNode>("body", yaml.readTree(it)) }
-                    }
-                }
+                .let { Reply(it.status.value(), it.responseBody?.decodeToString().orEmpty()) }
         }
 
-    private fun JsonNode.shouldSucceed() = assertTrue(this["status"].asInt() < 400, toString())
+    private class Reply(
+        val status: Int,
+        val body: String,
+    ) {
+        val content: JsonNode get() = if (body.isEmpty()) json.createObjectNode().put("status", status) else json.readTree(body)
 
-    private fun JsonNode.shouldContain(expected: JsonNode) =
-        assertEquals(expected.toPrettyString(), (this["body"] ?: this).only(expected).toPrettyString())
+        fun shouldSucceed() = assertTrue(status < 400, toString())
+
+        override fun toString() = "$status $body".trim()
+    }
 
     private fun JsonNode.only(expected: JsonNode): JsonNode =
         when {
@@ -150,20 +155,23 @@ class ScenarioTest(
         }
 
     companion object {
+        private val json = JsonMapper()
         private val examples = sortedMapOf<String, MutableList<String>>()
 
         @AfterAll
         @JvmStatic
         fun document() {
-            val total =
-                ScenarioTest::class.java.methods
-                    .mapNotNull { it.getAnnotation(ObjectSource::class.java) }
-                    .sumOf { yaml.readTree(ScenarioTest::class.java.getResourceAsStream("/${it.file}")).size() }
-            if (examples.values.sumOf { it.size } < total) return
+            val output = File("build/scenarios.md").apply { delete() }
+            val used = ScenarioTest::class.java.methods.mapNotNull { it.getAnnotation(ObjectSource::class.java)?.file }
+            val files = File("src/test/resources/scenarios").listFiles()!!.filter { it.name != "definitions.yaml" }
+            assertEquals(files.map { "scenarios/${it.name}" }.sorted(), used.sorted(), "Every scenario file needs one test")
+            val strict = yaml.reader().with(STRICT_DUPLICATE_DETECTION)
+            val total = files.sumOf { strict.readTree(it.readText()).size() }
+            if (examples.values.sumOf { it.size } != total) return
             val intro = "Every case starts with an empty database `shop` and these definitions. Times and ULIDs are shown as 0."
             val setup = definitions.values.joinToString("\n", "```http\n", "\n```\n") { it.request }
             val rules = examples.map { (rule, cases) -> "## $rule\n\n${cases.joinToString("\n")}" }
-            File("build/scenarios.md").writeText((listOf("# Scenarios\n", "$intro\n", setup) + rules).joinToString("\n"))
+            output.writeText((listOf("# Scenarios\n", "$intro\n", setup) + rules).joinToString("\n"))
         }
 
         private val definitions: Map<String, Call> =

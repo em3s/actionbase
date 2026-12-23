@@ -19,9 +19,9 @@ enum class Type {
             SHORT -> value.toString().toShort()
             INT -> value.toString().toInt()
             LONG -> value.toString().toLong()
-            FLOAT -> value.toString().toFloat()
-            DOUBLE -> value.toString().toDouble()
-            STRING -> value.also { require(it !is Map<*, *> && it !is Iterable<*>) { "expected a string" } }.toString()
+            FLOAT -> value.toString().toFloat().also { require(it.isFinite()) { "expected a finite number" } }
+            DOUBLE -> value.toString().toDouble().also { require(it.isFinite()) { "expected a finite number" } }
+            STRING -> value.also { require(it !is Map<*, *> && it !is Iterable<*>) { "expected a string" } }.toString().also(::checkText)
             OBJECT -> requireNotNull(value as? Json) { "expected a JSON value" }
         }
 }

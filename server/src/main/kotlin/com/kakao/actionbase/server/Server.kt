@@ -9,6 +9,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan
 import org.springframework.boot.runApplication
 import org.springframework.context.annotation.Bean
+import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.json.JsonMapper
 import java.time.Duration
 
@@ -56,7 +57,7 @@ class Server {
         }
 
     @Bean
-    fun jsonMapper(): JsonMapper = json
+    fun jsonMapper(): JsonMapper = json.rebuild().disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT).build()
 }
 
 fun main(args: Array<String>) {
