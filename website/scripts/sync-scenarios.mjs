@@ -50,20 +50,22 @@ const fold = (summary, content) =>
   `<details>\n<summary>${summary}</summary>\n\n${content}\n\n</details>`;
 
 // The request a case is about and its status, without the query and the shared database prefix.
-function summarize(code) {
+function requestInfo(code) {
   const [, method, path, status] =
     code.match(/^# when\n([A-Z]+) \/v4\/databases\/shop(\/[^\s?]+).*\n(\d{3})\b/m) ?? [];
   if (!STATUS_CODES[status]) throw new Error(`Unexpected case in ${source}: ${code}`);
-  return `<code>${method} ${path}</code> → ${status} ${STATUS_CODES[status]}`;
+  const error = Number(status) >= 400;
+  const summary = `<code>${method} ${path}</code> → ${error ? 'Expected ' : ''}${status} ${STATUS_CODES[status]}`;
+  return { error, summary };
 }
 
 // One collapsed case, with a block for each given, when and then.
-async function formatCase(code) {
+async function formatCase(code, summary) {
   const steps = code.split(/\n(?=# )/);
   const blocks = steps.map(async (step) =>
     fence((await Promise.all(step.split('\n').map(formatLine))).flat())
   );
-  return fold(summarize(code), (await Promise.all(blocks)).join('\n\n'));
+  return fold(summary, (await Promise.all(blocks)).join('\n\n'));
 }
 
 // The shared definitions, collapsed together with the text above them.
@@ -82,7 +84,30 @@ const text = scenarios
 
 // Splitting on a captured group leaves the code blocks at the odd positions.
 const [intro, definitions, ...parts] = text.split(/^```http\n([\s\S]*?)\n```$/m);
-const cases = await Promise.all(parts.map((part, i) => (i % 2 ? formatCase(part) : part)));
+// The test report is alphabetical. Start with a like, then reads, and keep expected errors last.
+const errors = 'A bad request is refused with a reason and changes nothing';
+const kinds = 'Each kind follows its own rules';
+const groups = new Map([
+  ['The highest version wins', []],
+  ['Queries show what was written', []],
+  [kinds, []],
+]);
+const rejected = [];
+let section;
+for (let i = 0; i < parts.length - 1; i += 2) {
+  const heading = parts[i].match(/^## (.+)$/m)?.[1];
+  if (heading) section = heading === errors ? kinds : heading;
+  const name = parts[i].match(/^### (.+)$/m)?.[1];
+  if (!section || !name) throw new Error(`Missing heading in ${source}`);
+  const code = parts[i + 1];
+  const { error, summary } = requestInfo(code);
+  if (!groups.has(section)) groups.set(section, []);
+  const cases = error ? rejected : groups.get(section);
+  const example = formatCase(code, summary).then((body) => `### ${name}\n\n${body}`);
+  if (name === 'The same like sent twice counts once') cases.unshift(example);
+  else cases.push(example);
+}
+groups.set(errors, rejected);
 
 // Every rule needs one case, and every case one request under test. Each when and then is one checked reply.
 const codes = parts.filter((_, i) => i % 2);
@@ -91,7 +116,10 @@ const whole = steps.every((names) => names.filter((name) => name === '# when').l
 if (codes.length !== count || !whole) throw new Error(`${source} has incomplete scenarios`);
 const summary = `${count} cases check ${steps.flat().length} replies: the one to each request under test, and those to the reads after it.`;
 
-const body = [`${summary}\n\n`, await formatStart(intro, definitions), ...cases].join('');
+const body = [summary, await formatStart(intro, definitions)];
+for (const [heading, cases] of groups) {
+  if (cases.length) body.push(`## ${heading}`, ...(await Promise.all(cases)));
+}
 
-await writeFile(target, `${page.slice(0, end)}${marker}\n\n${body}\n`);
+await writeFile(target, `${page.slice(0, end)}${marker}\n\n${body.join('\n\n')}\n`);
 console.log(`${target} <- ${source} (${count} scenarios)`);
