@@ -1,0 +1,21 @@
+---
+title: PostgreSQL and Actionbase side by side
+description: Edit SQL to see the corresponding v4 request and run both on the same three likes
+sidebar:
+  label: Compare PostgreSQL and Actionbase
+  order: 0
+tableOfContents: false
+---
+
+import '../../../assets/compare.css';
+import Playground from '../../../components/compare/Playground.astro';
+
+Edit the SQL to see the matching Actionbase request. Nothing runs until you press **Run** or **Run both**. Try **Count**, then **Unlike**, then **Count** again.
+
+<Playground />
+
+Only the five SQL patterns above translate to Actionbase. You can run other SQL in PostgreSQL alone. Reset or reload to restore both copies of the original data.
+
+**PostgreSQL** runs locally with [PGlite](https://pglite.dev/). The first SQL run downloads the WebAssembly engine. **Actionbase Lite** is a small JavaScript model of the five examples. To try the full v4 API, [run the server](/quick-start/).
+
+[Compare the SQL and API calls](/for-rdb-users/#likes-side-by-side) or [decide when to use Actionbase](/for-rdb-users/).

@@ -3,6 +3,8 @@ title: For RDB Users
 description: Decide if you need Actionbase next to PostgreSQL, and try it one read at a time
 ---
 
+import '../../assets/compare.css';
+
 **If one PostgreSQL instance is enough, use PostgreSQL. Actionbase is built for what comes next.**
 
 When you launch a shop, a `likes` table in PostgreSQL is a good place to start. You can join likes to products to show a shopper’s favorites and update a like and its count in one transaction.
@@ -14,6 +16,24 @@ As the shop grows, shoppers want their latest likes and every product page needs
 If the rest of the shop runs well, [compare one read in Actionbase](#evaluate-one-read), such as the product count, before you split the database. If [rebuilding counts](/guides/decide-on-bulk-loads/) slows down live traffic, include a rebuild in the comparison.
 
 There’s no fixed traffic threshold. Moving reads leaves every write on the PostgreSQL primary. If writes are already the bottleneck, the extra work of copying changes can make things worse.
+
+## Likes side by side
+
+[Try the examples side by side](/guides/compare-postgresql/). In the playground, each row in `likes` maps to an edge. The user is its `source` and the product is its `target`. All API paths below start with `/v4/databases/demo/collections/likes`.
+
+<div class="likes-pairs">
+
+| Task       | PostgreSQL                                                                                     | Actionbase                                        |
+| ---------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| **Count**  | `SELECT count(*) FROM likes WHERE product_id = 'phone'`                                        | `GET /edges/count?target=phone`                   |
+| **Has**    | `SELECT * FROM likes WHERE user_id = 'alice' AND product_id = 'phone'`                         | `GET /edges?source=alice&target=phone`            |
+| **Recent** | `SELECT product_id, version FROM likes WHERE user_id = 'alice' ORDER BY version DESC LIMIT 25` | `GET /indexes/recent/edges?source=alice&limit=25` |
+| **Like**   | `INSERT INTO likes VALUES ('alice', 'pen', 4)`                                                 | `POST /edges` with `op` set to `insert`           |
+| **Unlike** | `DELETE FROM likes WHERE user_id = 'alice' AND product_id = 'pen' AND version <= 5`            | `POST /edges` with `op` set to `delete`           |
+
+</div>
+
+The table shows the shape of each write. The playground includes the version checks and the full JSON body. Actionbase also uses a `version` on deletes so an older like cannot bring the edge back. The simple SQL delete forgets the version along with the row.
 
 ## Decide
 
@@ -35,7 +55,7 @@ SELECT count(*) FROM likes WHERE product_id = 'phone';
 
 ## The same reads
 
-A table of likes, with an index for each side:
+The playground orders likes by version. For a shop that orders them by time, add a timestamp and index it:
 
 ```sql
 CREATE TABLE likes (
@@ -161,17 +181,13 @@ An unlike works the same way, with `DELETE ... RETURNING` and the `op` `delete`.
 
 ## In familiar words
 
-| RDB                      | Actionbase                                      |
-| ------------------------ | ----------------------------------------------- |
-| Table                    | Collection                                      |
-| Row                      | Edge or vertex                                  |
-| Two foreign keys         | `source` and `target`                           |
-| Other columns            | `properties`                                    |
-| `INSERT ... ON CONFLICT` | `insert`                                        |
-| `SELECT COUNT(*)`        | Count, kept up to date by writes                |
-| `ORDER BY ... LIMIT`     | Scan of an index                                |
-| `WHERE`                  | `range` on an index, `filter` on the rest       |
-| Transaction              | None across edges. Each edge is safe on its own |
+| PostgreSQL            | Actionbase                                               |
+| --------------------- | -------------------------------------------------------- |
+| Table and row         | Collection and edge or vertex                            |
+| Primary key of a like | Pair of IDs, `source` and `target`                       |
+| Other columns         | `properties`                                             |
+| `WHERE`               | `range` on an index and `filter` on the remaining fields |
+| Transaction           | No transaction across edges                              |
 
 ## Next steps
 
